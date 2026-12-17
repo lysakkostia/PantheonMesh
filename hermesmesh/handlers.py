@@ -20,6 +20,7 @@ from hermesmesh.file_bridge import (
     is_telegram_photo,
     validate_outbound_file,
 )
+from hermesmesh.remote_control import build_web_button_markup, get_remote_control_status
 from hermesmesh.storage import get_topic, normalize_thread_id, update_topic
 
 VALID_MODES = frozenset({"plan", "accept-edits", "auto", "default"})
@@ -33,6 +34,7 @@ HELP_TEXT = (
     "/mode <plan|accept-edits|auto|default> — режим виконання agy\n"
     "/project <шлях> — прив'язати тему до папки проєкту\n"
     "/send <шлях|назва> — надіслати файл або фото з дозволених папок\n"
+    "/web — статус Remote Control і посилання на сесію у браузері\n"
     "/new — скинути conversation_id і почати нову розмову\n"
     "/help — показати цю довідку\n\n"
     "Будь-яке звичайне текстове повідомлення у темі запускає agy у прив'язаній папці."
@@ -130,7 +132,12 @@ def create_router(settings: Settings) -> Router:
             f"Сесія: {conv_label}\n"
             f"Стан: {busy_label}"
         )
-        await _reply(message, text)
+        markup = (
+            build_web_button_markup(topic.conversation_id, settings.REMOTE_CONTROL_INSTANCE_ID)
+            if topic.conversation_id
+            else None
+        )
+        await _reply(message, text, reply_markup=markup)
 
     @router.message(Command("model"))
     async def cmd_model(message: Message) -> None:
@@ -279,6 +286,26 @@ def create_router(settings: Settings) -> Router:
             return
         await _deliver_validated_file(message, validated, prefer_photo=True)
 
+    @router.message(Command("web"))
+    async def cmd_web(message: Message) -> None:
+        topic = await get_topic(settings, message.chat.id, message.message_thread_id, title=_extract_topic_title(message))
+        rc = await get_remote_control_status(settings)
+        daemon_state = "активний" if rc.running else ("зареєстрований (не активний)" if rc.registered else "не запущений")
+        instance_label = rc.instance_name or settings.REMOTE_CONTROL_NAME or "не призначено"
+        conv_label = topic.conversation_id or "нова (ще не створено)"
+
+        lines = [
+            f"Remote Control демон: {daemon_state}",
+            f"Інстанс CLI: {instance_label}",
+            f"Сесія теми (conversation_id): {conv_label}",
+        ]
+        if not rc.running:
+            suggested_name = settings.REMOTE_CONTROL_NAME or "win-cli"
+            lines.append(f'Для доступу з браузера запусти на ПК:\nagy remote-control start --name "{suggested_name}" --session')
+        lines.append("Працюй по черзі (Telegram → Web → Telegram), щоб не писати в одну сесію одночасно.")
+        markup = build_web_button_markup(topic.conversation_id, settings.REMOTE_CONTROL_INSTANCE_ID)
+        await _reply(message, "\n".join(lines), reply_markup=markup)
+
     @router.message(Command("new"))
     async def cmd_new(message: Message) -> None:
         await update_topic(settings, message.chat.id, message.message_thread_id, conversation_id="")
@@ -342,13 +369,20 @@ def create_router(settings: Settings) -> Router:
                 body = f"{body}\n\n{warnings_block}"
             full_text = f"{body}\n\n{footer}"
 
+            active_conv_id = result.conversation_id or topic.conversation_id
+            web_markup = (
+                build_web_button_markup(active_conv_id, settings.REMOTE_CONTROL_INSTANCE_ID)
+                if active_conv_id
+                else None
+            )
+
             if len(full_text) <= 3500:
-                await status_msg.edit_text(full_text)
+                await status_msg.edit_text(full_text, reply_markup=web_markup)
                 return
 
             preview = body[:500].rstrip()
             summary = f"{preview}…\n\n📎 Повна відповідь у файлі answer.md\n\n{footer}"
-            await status_msg.edit_text(summary[:4000])
+            await status_msg.edit_text(summary[:4000], reply_markup=web_markup)
 
             doc = BufferedInputFile(body.encode("utf-8"), filename="answer.md")
             await message.answer_document(doc)

@@ -44,6 +44,8 @@ class TestConfig(unittest.TestCase):
             self.assertIn((tmp_path / "Desktop").resolve(), settings.ALLOWED_FILE_ROOTS)
             self.assertIn((tmp_path / "Downloads").resolve(), settings.ALLOWED_FILE_ROOTS)
             self.assertIn(expected_topics, settings.ALLOWED_FILE_ROOTS)
+            self.assertEqual(settings.REMOTE_CONTROL_INSTANCE_ID, "")
+            self.assertEqual(settings.REMOTE_CONTROL_NAME, "")
 
             custom_dir = (tmp_path / "custom_files").resolve()
             with patch.dict(
@@ -52,11 +54,15 @@ class TestConfig(unittest.TestCase):
                     "USERPROFILE": str(tmp_path),
                     "DATA_DIR": str(tmp_path / "state"),
                     "ALLOWED_FILE_ROOTS": str(custom_dir),
+                    "REMOTE_CONTROL_INSTANCE_ID": "inst-99",
+                    "REMOTE_CONTROL_NAME": "win-cli",
                 },
                 clear=True,
             ):
                 custom_settings = load_settings(env_path=env_file)
             self.assertEqual(custom_settings.ALLOWED_FILE_ROOTS, (custom_dir, expected_topics))
+            self.assertEqual(custom_settings.REMOTE_CONTROL_INSTANCE_ID, "inst-99")
+            self.assertEqual(custom_settings.REMOTE_CONTROL_NAME, "win-cli")
 
     def test_load_settings_invalid_int_raises(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

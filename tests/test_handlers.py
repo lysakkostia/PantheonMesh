@@ -13,10 +13,16 @@ from aiogram.types import BufferedInputFile, Chat, FSInputFile, Message
 from hermesmesh.agy_runner import AgyResult
 from hermesmesh.config import Settings
 from hermesmesh.handlers import VALID_MODES, _is_within_allowed_roots, create_router, format_model_button_label
+from hermesmesh.remote_control import RemoteControlStatus
 from hermesmesh.storage import get_topic, init_db
 
 
-def _make_settings(data_dir: Path, allowed_root: Path, file_roots: tuple[Path, ...] = ()) -> Settings:
+def _make_settings(
+    data_dir: Path,
+    allowed_root: Path,
+    file_roots: tuple[Path, ...] = (),
+    remote_instance_id: str = "",
+) -> Settings:
     return Settings(
         BOT_TOKEN="",
         OWNER_USER_ID=100,
@@ -29,6 +35,8 @@ def _make_settings(data_dir: Path, allowed_root: Path, file_roots: tuple[Path, .
         DATA_DIR=data_dir,
         ALLOWED_ROOTS=(allowed_root.resolve(), (data_dir / "topics").resolve()),
         ALLOWED_FILE_ROOTS=file_roots + ((data_dir / "topics").resolve(),),
+        REMOTE_CONTROL_INSTANCE_ID=remote_instance_id,
+        REMOTE_CONTROL_NAME="win-cli",
     )
 
 
@@ -238,6 +246,29 @@ class TestHandlers(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("[SEND_PHOTO:", edited_text)
             msg_prompt.answer_photo.assert_awaited_once()
             self.assertNotIn("message_thread_id", msg_prompt.answer_photo.call_args.kwargs)
+            reply_markup = status_msg.edit_text.call_args.kwargs.get("reply_markup")
+            self.assertIsNotNone(reply_markup)
+            self.assertEqual(reply_markup.inline_keyboard[0][0].text, "🌐 Відкрити в Web")
+
+    async def test_web_command_returns_status_and_button(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            allowed_root = tmp_path / "projects"
+            allowed_root.mkdir()
+            settings = _make_settings(tmp_path / "data", allowed_root, remote_instance_id="inst-77")
+            await init_db(settings)
+            router = create_router(settings)
+
+            msg_web = _fake_message("/web")
+            fake_rc = RemoteControlStatus(registered=True, running=True, instance_name="win-cli", raw_output="")
+            with patch("hermesmesh.handlers.get_remote_control_status", new=AsyncMock(return_value=fake_rc)):
+                await _get_handler(router, "cmd_web")(msg_web)
+
+            text = msg_web.answer.call_args.args[0]
+            self.assertIn("win-cli", text)
+            markup = msg_web.answer.call_args.kwargs.get("reply_markup")
+            self.assertIsNotNone(markup)
+            self.assertEqual(markup.inline_keyboard[0][0].text, "🌐 Відкрити в Web")
 
 
 if __name__ == "__main__":

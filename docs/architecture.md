@@ -18,7 +18,8 @@ HermesMesh is structured as a thin, resilient Python orchestration layer between
 | [`hermesmesh/storage.py`](../hermesmesh/storage.py) | Async-wrapped SQLite persistence (`data/hermes.db`) storing per-topic `TopicState` keyed by `(chat_id, thread_id)`. |
 | [`hermesmesh/agy_runner.py`](../hermesmesh/agy_runner.py) | Subprocess wrapper for `agy models` (600s cache) and `agy -p --output-format json --conversation`, enforcing per-topic locks, `MAX_PARALLEL` semaphore, `--add-dir`, and kill-on-timeout. |
 | [`hermesmesh/file_bridge.py`](../hermesmesh/file_bridge.py) | Whitelisted outbound media/file bridge: parses `[SEND_PHOTO]`/`[SEND_FILE]` directives, searches `ALLOWED_FILE_ROOTS`, and enforces path + Telegram size limits. |
-| [`hermesmesh/handlers.py`](../hermesmesh/handlers.py) | `aiogram` router handling `/id`, `/start`, `/help`, `/status`, `/model`, `/mode`, `/project`, `/send`, `/new`, and prompt execution with `answer.md` export and media attachments. |
+| [`hermesmesh/remote_control.py`](../hermesmesh/remote_control.py) | Checks `agy remote-control status` and builds `https://antigravity.google.com` handoff links (`🌐 Відкрити в Web`) for topic `ConversationId`s. |
+| [`hermesmesh/handlers.py`](../hermesmesh/handlers.py) | `aiogram` router handling `/id`, `/start`, `/help`, `/status`, `/model`, `/mode`, `/project`, `/send`, `/web`, `/new`, and prompt execution with `answer.md` export and media attachments. |
 
 ---
 

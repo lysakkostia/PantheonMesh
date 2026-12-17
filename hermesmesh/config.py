@@ -68,6 +68,8 @@ class Settings:
     DATA_DIR: Path
     ALLOWED_ROOTS: tuple[Path, ...]
     ALLOWED_FILE_ROOTS: tuple[Path, ...] = ()
+    REMOTE_CONTROL_INSTANCE_ID: str = ""
+    REMOTE_CONTROL_NAME: str = ""
 
     @property
     def topics_dir(self) -> Path:
@@ -134,6 +136,9 @@ def load_settings(env_path: Path | None = None) -> Settings:
     if topics_root not in resolved_file_roots:
         resolved_file_roots.append(topics_root)
 
+    remote_instance_id = os.getenv("REMOTE_CONTROL_INSTANCE_ID", "").strip()
+    remote_name = os.getenv("REMOTE_CONTROL_NAME", "").strip()
+
     return Settings(
         BOT_TOKEN=bot_token,
         OWNER_USER_ID=owner_user_id,
@@ -146,4 +151,6 @@ def load_settings(env_path: Path | None = None) -> Settings:
         DATA_DIR=data_dir,
         ALLOWED_ROOTS=tuple(resolved_roots),
         ALLOWED_FILE_ROOTS=tuple(resolved_file_roots),
+        REMOTE_CONTROL_INSTANCE_ID=remote_instance_id,
+        REMOTE_CONTROL_NAME=remote_name,
     )

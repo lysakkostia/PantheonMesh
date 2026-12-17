@@ -25,15 +25,16 @@ This Software Requirements Specification (SRS) defines the normative requirement
 5. Non-blocking per-topic concurrency lock, bounded parallel subprocess semaphore, and session continuity via `agy -p --output-format json --conversation`.
 6. Telegram-safe plain-text formatting and automatic `.md` document attachment (`answer.md`) for responses exceeding 3500 characters.
 7. Outbound whitelisted file and photo delivery bridge (`/send` + `[SEND_PHOTO]`/`[SEND_FILE]` directives + `--add-dir`).
+8. Hybrid Telegram + Antigravity Remote Control web handoff (`/web` + `🌐 Відкрити в Web` button sharing `ConversationId`).
 
 #### Planned Roadmap (Controlled Future Increments):
-1. Hybrid Telegram + Antigravity Remote Control web handoff (`agy remote-control start`) sharing the same `ConversationId` (`REQ-FR-09`).
-2. Two-phase interactive plan approval with inline buttons and SDK tool hooks (`REQ-FR-10`).
-3. Voice message and video note (`video_note`) transcription via `ffmpeg` + `faster-whisper` (`REQ-FR-11`).
-4. Multi-host worker routing (`@mac` / `@win`) with task leases (`REQ-FR-13`).
-5. Dual-repo Git + Google Drive synchronization (`REQ-FR-14`).
-6. Life assistant media workflows: Turkish receipt parsing, product photo catalog, and personal `.md` trackers (`REQ-FR-15`).
-7. Token optimization, per-topic context policies (`ephemeral` / `auto` / `sticky`), and deterministic PC-side hooks (`REQ-FR-16`).
+1. Two-phase interactive plan approval with inline buttons and SDK tool hooks (`REQ-FR-10`).
+2. Voice message and video note (`video_note`) transcription via `ffmpeg` + `faster-whisper` (`REQ-FR-11`).
+3. Multi-host worker routing (`@mac` / `@win`) with task leases (`REQ-FR-13`).
+4. Dual-repo Git + Google Drive synchronization (`REQ-FR-14`).
+5. Life assistant media workflows: Turkish receipt parsing, product photo catalog, and personal `.md` trackers (`REQ-FR-15`).
+6. Token optimization, per-topic context policies (`ephemeral` / `auto` / `sticky`), and deterministic PC-side hooks (`REQ-FR-16`).
+7. Programmatic forum topic provisioning (`create_forum_topic`) & per-topic rule profiles (e.g. `Ration.md`, `context_policy`) (`REQ-FR-17`).
 
 ### 1.3 Definitions, Acronyms, and Ubiquitous Language
 All domain concepts (`TopicState`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `WorkerNode`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
@@ -150,6 +151,14 @@ HermesMesh runs as a local long-polling Telegram bot daemon on the host workstat
   2. Executing `python -m hermesmesh` with an empty `BOT_TOKEN` shall print a clear Ukrainian error to `stderr` and exit with code `1`.
   3. `parse_duration_seconds` shall convert Go-style durations (`15m`, `60s`, `1h30m`, `500ms`) into seconds and fall back to `900.0` on invalid input.
 
+#### REQ-FR-09: Hybrid Telegram + Antigravity Remote Control Web Handoff
+* **Description**: The system shall interoperate with a parallel `agy remote-control start` daemon so the owner can seamlessly continue any Telegram topic's `ConversationId` in the Antigravity Web/Mobile Remote Control UI (`https://antigravity.google.com`).
+* **Acceptance Criteria**:
+  1. Optional `REMOTE_CONTROL_INSTANCE_ID` and `REMOTE_CONTROL_NAME` settings in `.env`.
+  2. `build_remote_url(conversation_id, instance_id)` shall build `https://antigravity.google.com/r/<instance_id>?p=c%2F<conversation_id>` when both are set, falling back to `https://antigravity.google.com`.
+  3. `/web` shall report the topic's `conversation_id`, live `agy remote-control status` (daemon registration/running state & instance name), single-writer sequential turn guidance, and an inline URL button `🌐 Відкрити в Web`.
+  4. Successful `handle_prompt` replies (and `/status` when `conversation_id` is non-empty) shall attach the `🌐 Відкрити в Web` inline URL button for 1-tap handoff to Antigravity Remote Control.
+
 #### REQ-FR-12: Outbound Whitelisted File & Photo Delivery Bridge
 * **Description**: The system shall allow locating and sending photos and documents from whitelisted user/workspace directories to Telegram via direct `/send` commands or structured directives in `agy` responses.
 * **Acceptance Criteria**:
@@ -161,34 +170,19 @@ HermesMesh runs as a local long-polling Telegram bot daemon on the host workstat
 
 ### 3.2 Functional Requirements — Planned Roadmap
 
-#### REQ-FR-09: Hybrid Telegram + Antigravity Remote Control Web Handoff (Planned)
-* **Description**: The system shall interoperate with a parallel `agy remote-control start` daemon so the owner can seamlessly continue any Telegram topic's `ConversationId` in the Antigravity Web/Mobile Remote Control UI (`https://antigravity.google.com`).
-* **Planned Acceptance Criteria**:
-  1. Bot responses or `/status` optionally include an inline URL button `🌐 Відкрити в Web` pointing to `https://antigravity.google.com/r/<REMOTE_INSTANCE_ID>?p=c%2F<conversation_id>` when `REMOTE_INSTANCE_ID` is configured.
-  2. Telegram turns and Remote Control turns operate sequentially on the same `conversation_id` under single-writer lock discipline.
-
-#### REQ-FR-10: Interactive Two-Phase Plan & Approval Flow (Planned)
-* **Description**: The system shall support generating a plan first (`--mode plan`) and presenting inline buttons (`[✅ Виконати]`, `[✏️ Правки]`, `[❌ Скасувати]`) before applying code edits, with an optional future upgrade to Antigravity Python SDK tool-approval hooks.
-
-#### REQ-FR-11: Voice Messages & Video Notes Ingestion (Planned)
-* **Description**: The system shall download Telegram `voice` (`.ogg`) and `video_note` (`.mp4`) messages, extract audio via `ffmpeg`, transcribe speech with `faster-whisper`, echo the recognized text, and dispatch it as a topic prompt.
-
-#### REQ-FR-13: Multi-Host Worker Routing (Planned)
-* **Description**: The system shall route tasks between an always-on low-power node (`@mac`) and a workstation node (`@win`) via explicit topic defaults or `@host` tags, with lease locking and offline queueing.
-
-#### REQ-FR-14: Dual-Repo Git & Google Drive Sync (Planned)
-* **Description**: The system shall keep engine code in a public repository and personal state/configs in a private repository with scheduled/on-demand `/sync`, offloading heavy media to Google Drive.
-
-#### REQ-FR-15: Life Assistant Media & Receipt Workflows (Planned)
-* **Description**: The system shall support Turkish receipt image parsing, product packaging catalog photos (Pillow preprocessing + originals), and personal `.md` trackers (`nutrition.md`, `inventory.md`, `shopping.md`).
-
 #### REQ-FR-16: Token Optimization, Automatic Context Lifecycle & Deterministic Local Hooks (Planned)
 * **Description**: The system shall minimize token consumption and response latency by automating session lifecycle per topic and offloading deterministic discovery/formatting steps to local PC-side hooks before invoking `agy`.
 * **Planned Acceptance Criteria**:
-  1. Per-topic context policy (`/context <ephemeral|auto|sticky>`): `ephemeral` (e.g. `#btw` topics) never carries `conversation_id` across turns; `auto` automatically resets stale or bloated sessions (by idle timeout or token threshold) without manual user action from mobile; `sticky` preserves the session until `/new`.
-  2. Transparent token breakdown in the response footer (distinguishing total vs `cache_read_tokens`) plus optional one-tap `[🧹 Нова сесія]` button when context grows large.
-  3. First-turn-only runtime hint injection (append the file-bridge system hint only when starting a fresh session without `conversation_id`) and post-response text sanitization stripping raw `file:///` Markdown links from plain-text Telegram output.
-  4. Deterministic PC-side hooks & zero-LLM fast paths: `/ls [root]` with inline buttons to send recent files in 0 tokens, plus extensible pre-prompt / post-prompt local hooks (e.g. injecting recent Desktop/Downloads filenames or deterministic list/git shortcuts) to keep deterministic work on the PC instead of spending LLM turns.
+  1. **Pre-LLM Fast-Path Hook**: Zero-token local handlers for deterministic operations (`/ls [root]` with inline buttons to send recent files, `/git-status`, `/diff`, and deterministic list edits like `shopping.md`) before invoking `agy`.
+  2. **Pre-Prompt Context Enrichment Hook**: Inject a lightweight local index of recent files in allowed folders (`Desktop`/`Downloads`/workspace) and append the file-bridge system hint only on the first turn of a fresh session (`conversation_id == ""`).
+  3. **Context Lifecycle Hook (`/context <ephemeral|auto|sticky>`)**: `ephemeral` (e.g. `#btw` topics) never carries `conversation_id` across turns; `auto` automatically resets stale or bloated sessions (by idle timeout or token threshold) without manual mobile management; `sticky` preserves the session until `/new` with an optional `[🧹 Нова сесія]` button.
+  4. **Post-Run Verification & Sanitization Hook**: Strip raw `file:///` Markdown links from plain-text Telegram output, display separate `new` vs `cache_read_tokens` counts in the footer, and optionally surface `git status` or test status in bound project topics.
+
+#### REQ-FR-17: Programmatic Forum Topic Provisioning & Per-Topic Rule Profiles (Planned)
+* **Description**: The system shall allow creating, renaming, and closing Telegram supergroup forum topics programmatically (via Bot API `create_forum_topic` / `edit_forum_topic` / `close_forum_topic` from `/topic` or local CLI), and binding per-topic rule profiles automatically.
+* **Planned Acceptance Criteria**:
+  1. `/topic create <name> [preset]` (and a local CLI helper) creates a forum topic in `ALLOWED_CHAT_ID` and immediately initializes its SQLite `TopicState` row using the resulting `message_thread_id`.
+  2. Per-topic rule profiles persist `context_policy` (`ephemeral`/`auto`/`sticky`), `project_path`, `model`, `mode`, and attached `context_files` (e.g., `Ration.md`, `shopping.md`), injected automatically when prompts run in that topic.
 
 ---
 
