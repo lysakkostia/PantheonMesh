@@ -1,0 +1,80 @@
+"""Entry point for `python -m hermesmesh`."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import sys
+
+from aiogram import Bot, Dispatcher
+from aiogram.types import BotCommand
+
+from hermesmesh.config import load_settings
+from hermesmesh.handlers import create_router
+from hermesmesh.security import AccessControlMiddleware
+from hermesmesh.storage import init_db
+
+BOT_COMMANDS = [
+    BotCommand(command="id", description="Показати user_id, chat_id і thread_id"),
+    BotCommand(command="status", description="Стан поточної теми"),
+    BotCommand(command="model", description="Обрати модель для теми"),
+    BotCommand(command="mode", description="Режим agy (plan|accept-edits|auto|default)"),
+    BotCommand(command="project", description="Прив'язати папку проєкту"),
+    BotCommand(command="new", description="Почати нову сесію в темі"),
+    BotCommand(command="help", description="Довідка по командах"),
+]
+
+
+async def _run() -> int:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+    logger = logging.getLogger("hermesmesh")
+
+    settings = load_settings()
+    if not settings.BOT_TOKEN:
+        print(
+            "Помилка: не задано BOT_TOKEN. Скопіюйте .env.example у .env і вкажіть токен бота з @BotFather.",
+            file=sys.stderr,
+        )
+        return 1
+
+    if not settings.AGY_PATH.exists():
+        logger.warning("Виконуваний файл agy не знайдено за шляхом: %s", settings.AGY_PATH)
+
+    if settings.OWNER_USER_ID is None:
+        logger.warning(
+            "OWNER_USER_ID не задано! Бот запущено у setup-режимі: дозволено лише команду /id."
+        )
+
+    await init_db(settings)
+
+    bot = Bot(token=settings.BOT_TOKEN)
+    dp = Dispatcher()
+
+    access_mw = AccessControlMiddleware(settings)
+    dp.message.outer_middleware(access_mw)
+    dp.callback_query.outer_middleware(access_mw)
+    dp.include_router(create_router(settings))
+
+    await bot.set_my_commands(BOT_COMMANDS)
+    logger.info("HermesMesh запущено. Модель за замовчуванням: %s", settings.DEFAULT_MODEL)
+
+    try:
+        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+    finally:
+        await bot.session.close()
+    return 0
+
+
+def main() -> None:
+    try:
+        exit_code = asyncio.run(_run())
+    except KeyboardInterrupt:
+        exit_code = 0
+    sys.exit(exit_code)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,133 @@
+"""Configuration loading for HermesMesh."""
+
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _parse_optional_int(raw: str | None, name: str) -> int | None:
+    if raw is None:
+        return None
+    stripped = raw.strip()
+    if not stripped:
+        return None
+    try:
+        return int(stripped)
+    except ValueError as exc:
+        raise ValueError(f"Змінна {name} має бути цілим числом, отримано: {raw!r}") from exc
+
+
+def parse_duration_seconds(raw: str) -> float:
+    """Parse Go-style duration strings like '15m', '60s', '1h30m' into seconds."""
+    text = raw.strip().lower()
+    if not text:
+        return 900.0
+    if text.isdigit():
+        return float(text)
+    pattern = re.compile(r"(\d+(?:\.\d+)?)(ms|s|m|h)")
+    total = 0.0
+    pos = 0
+    for match in pattern.finditer(text):
+        if match.start() != pos:
+            return 900.0
+        val = float(match.group(1))
+        unit = match.group(2)
+        if unit == "ms":
+            total += val / 1000.0
+        elif unit == "s":
+            total += val
+        elif unit == "m":
+            total += val * 60.0
+        elif unit == "h":
+            total += val * 3600.0
+        pos = match.end()
+    if pos != len(text) or total <= 0:
+        return 900.0
+    return total
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Immutable application settings loaded from environment / .env."""
+
+    BOT_TOKEN: str
+    OWNER_USER_ID: int | None
+    ALLOWED_CHAT_ID: int | None
+    AGY_PATH: Path
+    DEFAULT_MODEL: str
+    DEFAULT_MODE: str
+    AGY_TIMEOUT: str
+    MAX_PARALLEL: int
+    DATA_DIR: Path
+    ALLOWED_ROOTS: tuple[Path, ...]
+
+    @property
+    def topics_dir(self) -> Path:
+        return self.DATA_DIR / "topics"
+
+    @property
+    def db_path(self) -> Path:
+        return self.DATA_DIR / "hermes.db"
+
+
+def load_settings(env_path: Path | None = None) -> Settings:
+    """Load settings from .env (if present) and environment variables."""
+    target_env = env_path or (PROJECT_ROOT / ".env")
+    if target_env.exists():
+        load_dotenv(dotenv_path=target_env, override=False)
+
+    bot_token = os.getenv("BOT_TOKEN", "").strip()
+    owner_user_id = _parse_optional_int(os.getenv("OWNER_USER_ID"), "OWNER_USER_ID")
+    allowed_chat_id = _parse_optional_int(os.getenv("ALLOWED_CHAT_ID"), "ALLOWED_CHAT_ID")
+
+    raw_agy = os.getenv("AGY_PATH", "").strip()
+    if raw_agy:
+        agy_path = Path(os.path.expandvars(raw_agy)).expanduser()
+    else:
+        local_app_data = os.getenv("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        agy_path = Path(local_app_data) / "agy" / "bin" / "agy.exe"
+
+    default_model = os.getenv("DEFAULT_MODEL", "").strip() or "gemini-4-hydrogen-medium"
+    default_mode = os.getenv("DEFAULT_MODE", "").strip()
+    agy_timeout = os.getenv("AGY_TIMEOUT", "").strip() or "15m"
+
+    raw_parallel = os.getenv("MAX_PARALLEL", "").strip()
+    max_parallel = max(1, int(raw_parallel)) if raw_parallel else 2
+
+    raw_data_dir = os.getenv("DATA_DIR", "").strip()
+    data_dir = (
+        Path(os.path.expandvars(raw_data_dir)).expanduser().resolve()
+        if raw_data_dir
+        else (PROJECT_ROOT / "data").resolve()
+    )
+
+    raw_roots = os.getenv("ALLOWED_ROOTS", "").strip()
+    root_entries = [item.strip() for item in raw_roots.split(";") if item.strip()] if raw_roots else ["S:\\programiren"]
+    resolved_roots: list[Path] = []
+    for entry in root_entries:
+        p = Path(os.path.expandvars(entry)).expanduser().resolve()
+        if p not in resolved_roots:
+            resolved_roots.append(p)
+    topics_root = (data_dir / "topics").resolve()
+    if topics_root not in resolved_roots:
+        resolved_roots.append(topics_root)
+
+    return Settings(
+        BOT_TOKEN=bot_token,
+        OWNER_USER_ID=owner_user_id,
+        ALLOWED_CHAT_ID=allowed_chat_id,
+        AGY_PATH=agy_path,
+        DEFAULT_MODEL=default_model,
+        DEFAULT_MODE=default_mode,
+        AGY_TIMEOUT=agy_timeout,
+        MAX_PARALLEL=max_parallel,
+        DATA_DIR=data_dir,
+        ALLOWED_ROOTS=tuple(resolved_roots),
+    )

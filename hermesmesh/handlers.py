@@ -1,0 +1,262 @@
+"""Telegram message and callback handlers for HermesMesh."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from aiogram import F, Router
+from aiogram.filters import Command
+from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+
+from hermesmesh.agy_runner import get_topic_lock, list_models, run_prompt
+from hermesmesh.config import Settings
+from hermesmesh.storage import get_topic, normalize_thread_id, update_topic
+
+VALID_MODES = frozenset({"plan", "accept-edits", "auto", "default"})
+
+HELP_TEXT = (
+    "HermesMesh — Telegram-інтерфейс для Antigravity CLI (agy)\n\n"
+    "Команди:\n"
+    "/id — показати user_id, chat_id і thread_id поточної теми\n"
+    "/status — стан поточної теми (папка, модель, режим, сесія)\n"
+    "/model [id] — вибрати модель для цієї теми\n"
+    "/mode <plan|accept-edits|auto|default> — режим виконання agy\n"
+    "/project <шлях> — прив'язати тему до папки проєкту\n"
+    "/new — скинути conversation_id і почати нову розмову\n"
+    "/help — показати цю довідку\n\n"
+    "Будь-яке звичайне текстове повідомлення у темі запускає agy у прив'язаній папці."
+)
+
+
+def _extract_topic_title(message: Message) -> str | None:
+    reply = message.reply_to_message
+    if reply is not None and reply.forum_topic_created is not None:
+        return reply.forum_topic_created.name
+    return None
+
+
+def _is_within_allowed_roots(target: Path, roots: tuple[Path, ...]) -> bool:
+    for root in roots:
+        if target.is_relative_to(root):
+            return True
+    return False
+
+
+async def _reply(message: Message, text: str, **kwargs: object) -> Message:
+    return await message.answer(text, message_thread_id=message.message_thread_id, **kwargs)
+
+
+def create_router(settings: Settings) -> Router:
+    """Build and configure the aiogram Router with access to Settings."""
+    router = Router(name="hermesmesh")
+
+    @router.message(Command("id"))
+    async def cmd_id(message: Message) -> None:
+        user_id = message.from_user.id if message.from_user else None
+        chat_id = message.chat.id
+        raw_thread = message.message_thread_id
+        norm_thread = normalize_thread_id(raw_thread)
+        topic_title = _extract_topic_title(message)
+
+        lines = [
+            f"user_id: {user_id}",
+            f"chat_id: {chat_id}",
+            f"thread_id: {norm_thread}" + (" (General / без теми)" if raw_thread is None else ""),
+        ]
+        if topic_title:
+            lines.append(f"topic_title: {topic_title}")
+        await _reply(message, "\n".join(lines))
+
+    @router.message(Command("start", "help"))
+    async def cmd_help(message: Message) -> None:
+        await _reply(message, HELP_TEXT)
+
+    @router.message(Command("status"))
+    async def cmd_status(message: Message) -> None:
+        chat_id = message.chat.id
+        thread_id = message.message_thread_id
+        topic = await get_topic(settings, chat_id, thread_id, title=_extract_topic_title(message))
+        lock = get_topic_lock(chat_id, topic.thread_id)
+        busy_label = "виконується задача" if lock.locked() else "вільна"
+        conv_label = topic.conversation_id or "нова"
+        mode_label = topic.mode or "default"
+
+        text = (
+            f"Тема: {topic.title or topic.thread_id}\n"
+            f"Папка: {topic.project_path}\n"
+            f"Модель: {topic.model}\n"
+            f"Режим: {mode_label}\n"
+            f"Сесія: {conv_label}\n"
+            f"Стан: {busy_label}"
+        )
+        await _reply(message, text)
+
+    @router.message(Command("model"))
+    async def cmd_model(message: Message) -> None:
+        try:
+            models = await list_models(settings)
+        except Exception as exc:
+            await _reply(message, f"❌ Не вдалося отримати список моделей: {exc}")
+            return
+
+        parts = (message.text or "").split(maxsplit=1)
+        if len(parts) > 1 and parts[1].strip():
+            requested = parts[1].strip()
+            match = next(((mid, name) for mid, name in models if mid == requested), None)
+            if match is None:
+                available = ", ".join(mid for mid, _ in models)
+                await _reply(message, f"❌ Невідома модель: {requested}\nДоступні: {available}")
+                return
+            await update_topic(settings, message.chat.id, message.message_thread_id, model=match[0])
+            await _reply(message, f"✅ Модель: {match[1]} ({match[0]})")
+            return
+
+        topic = await get_topic(settings, message.chat.id, message.message_thread_id, title=_extract_topic_title(message))
+        rows: list[list[InlineKeyboardButton]] = []
+        current_row: list[InlineKeyboardButton] = []
+        for model_id, display_name in models:
+            prefix = "✓ " if model_id == topic.model else ""
+            current_row.append(
+                InlineKeyboardButton(
+                    text=f"{prefix}{display_name}",
+                    callback_data=f"m:{model_id}",
+                )
+            )
+            if len(current_row) == 2:
+                rows.append(current_row)
+                current_row = []
+        if current_row:
+            rows.append(current_row)
+
+        keyboard = InlineKeyboardMarkup(inline_keyboard=rows)
+        await _reply(message, f"Поточна модель: {topic.model}\nОбери модель для цієї теми:", reply_markup=keyboard)
+
+    @router.callback_query(F.data.startswith("m:"))
+    async def cb_model(callback: CallbackQuery) -> None:
+        if callback.message is None or callback.data is None:
+            await callback.answer()
+            return
+        model_id = callback.data[2:]
+        try:
+            models = await list_models(settings)
+        except Exception as exc:
+            await callback.answer(f"Помилка: {exc}", show_alert=True)
+            return
+
+        match = next(((mid, name) for mid, name in models if mid == model_id), None)
+        if match is None:
+            await callback.answer("Модель не знайдена", show_alert=True)
+            return
+
+        chat_id = callback.message.chat.id
+        thread_id = callback.message.message_thread_id
+        await update_topic(settings, chat_id, thread_id, model=match[0])
+        await callback.message.edit_text(f"✅ Модель: {match[1]} ({match[0]})")
+        await callback.answer("Модель оновлено")
+
+    @router.message(Command("mode"))
+    async def cmd_mode(message: Message) -> None:
+        parts = (message.text or "").split(maxsplit=1)
+        if len(parts) < 2 or not parts[1].strip():
+            await _reply(message, "Використання: /mode <plan|accept-edits|auto|default>")
+            return
+        requested = parts[1].strip().lower()
+        if requested not in VALID_MODES:
+            await _reply(message, "Неприпустимий режим. Доступні: plan, accept-edits, auto, default")
+            return
+        stored_mode = "" if requested == "default" else requested
+        await update_topic(settings, message.chat.id, message.message_thread_id, mode=stored_mode)
+        await _reply(message, f"✅ Режим для теми: {requested}")
+
+    @router.message(Command("project"))
+    async def cmd_project(message: Message) -> None:
+        parts = (message.text or "").split(maxsplit=1)
+        if len(parts) < 2 or not parts[1].strip():
+            roots_text = "\n".join(f"- {r}" for r in settings.ALLOWED_ROOTS)
+            await _reply(message, f"Використання: /project <абсолютний_шлях>\nДозволені корені:\n{roots_text}")
+            return
+
+        raw_path = parts[1].strip().strip('"').strip("'")
+        try:
+            candidate = Path(raw_path).expanduser().resolve()
+        except OSError as exc:
+            await _reply(message, f"❌ Некоректний шлях: {exc}")
+            return
+
+        if not _is_within_allowed_roots(candidate, settings.ALLOWED_ROOTS):
+            roots_text = ", ".join(str(r) for r in settings.ALLOWED_ROOTS)
+            await _reply(message, f"❌ Шлях має бути всередині дозволених директорій: {roots_text}")
+            return
+
+        if not candidate.exists() or not candidate.is_dir():
+            await _reply(message, f"❌ Папка не існує або не є директорією: {candidate}")
+            return
+
+        await update_topic(
+            settings,
+            message.chat.id,
+            message.message_thread_id,
+            project_path=str(candidate),
+            conversation_id="",
+        )
+        await _reply(message, f"✅ Папку теми змінено на: {candidate}\nРозмову скинуто (нова сесія).")
+
+    @router.message(Command("new"))
+    async def cmd_new(message: Message) -> None:
+        await update_topic(settings, message.chat.id, message.message_thread_id, conversation_id="")
+        await _reply(message, "✅ Сесію розмови скинуто. Наступне повідомлення почне новий чат.")
+
+    @router.message(F.text & ~F.text.startswith("/"))
+    async def handle_prompt(message: Message) -> None:
+        prompt = (message.text or "").strip()
+        if not prompt:
+            return
+
+        chat_id = message.chat.id
+        thread_id = message.message_thread_id
+        norm_thread = normalize_thread_id(thread_id)
+        lock = get_topic_lock(chat_id, norm_thread)
+
+        if lock.locked():
+            await _reply(message, "⏳ У цій темі вже виконується задача")
+            return
+
+        async with lock:
+            topic = await get_topic(settings, chat_id, thread_id, title=_extract_topic_title(message))
+            status_msg = await _reply(message, f"⏳ Працюю… ({topic.model})")
+
+            result = await run_prompt(
+                settings=settings,
+                prompt=prompt,
+                cwd=topic.project_path,
+                model=topic.model,
+                mode=topic.mode,
+                conversation_id=topic.conversation_id or None,
+            )
+
+            if result.conversation_id and result.conversation_id != topic.conversation_id:
+                await update_topic(settings, chat_id, thread_id, conversation_id=result.conversation_id)
+
+            if not result.ok:
+                err_text = f"❌ {result.raw_error}"
+                await status_msg.edit_text(err_text[:4000])
+                return
+
+            dur_part = f"{result.duration:.1f}s" if result.duration is not None else "?s"
+            tok_part = f"{result.tokens} tok" if result.tokens is not None else "? tok"
+            footer = f"— {topic.model} · {dur_part} · {tok_part}"
+            body = result.text.strip() or "(порожня відповідь)"
+            full_text = f"{body}\n\n{footer}"
+
+            if len(full_text) <= 3500:
+                await status_msg.edit_text(full_text)
+                return
+
+            preview = body[:500].rstrip()
+            summary = f"{preview}…\n\n📎 Повна відповідь у файлі answer.md\n\n{footer}"
+            await status_msg.edit_text(summary[:4000])
+
+            doc = BufferedInputFile(body.encode("utf-8"), filename="answer.md")
+            await message.answer_document(doc, message_thread_id=thread_id)
+
+    return router

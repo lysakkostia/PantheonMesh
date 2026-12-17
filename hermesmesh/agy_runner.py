@@ -1,0 +1,221 @@
+"""Subprocess wrapper around Antigravity CLI (`agy`)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from hermesmesh.config import Settings, parse_duration_seconds
+
+_MODELS_CACHE_TTL = 600.0
+_models_cache: tuple[str, float, list[tuple[str, str]]] | None = None
+
+_semaphore_cache: dict[int, asyncio.Semaphore] = {}
+_topic_locks: dict[tuple[int, int], asyncio.Lock] = {}
+
+
+@dataclass(frozen=True)
+class AgyResult:
+    """Outcome of a single `agy -p` execution."""
+
+    ok: bool
+    text: str
+    conversation_id: str | None
+    duration: float | None
+    tokens: int | None
+    raw_error: str
+
+
+def get_topic_lock(chat_id: int, thread_id: int) -> asyncio.Lock:
+    """Return the per-topic asyncio lock."""
+    key = (chat_id, thread_id)
+    lock = _topic_locks.get(key)
+    if lock is None:
+        lock = asyncio.Lock()
+        _topic_locks[key] = lock
+    return lock
+
+
+def _get_semaphore(max_parallel: int) -> asyncio.Semaphore:
+    sem = _semaphore_cache.get(max_parallel)
+    if sem is None:
+        sem = asyncio.Semaphore(max_parallel)
+        _semaphore_cache[max_parallel] = sem
+    return sem
+
+
+def _tail(text: str, limit: int = 1500) -> str:
+    cleaned = text.strip()
+    if len(cleaned) <= limit:
+        return cleaned
+    return "…" + cleaned[-(limit - 1) :]
+
+
+async def _terminate_process(proc: asyncio.subprocess.Process) -> None:
+    if proc.returncode is not None:
+        return
+    try:
+        proc.kill()
+    except ProcessLookupError:
+        return
+    await proc.wait()
+
+
+async def list_models(settings: Settings, force_refresh: bool = False) -> list[tuple[str, str]]:
+    """Return [(model_id, display_name), ...] from `agy models`, cached for 10 minutes."""
+    global _models_cache
+    agy_str = str(settings.AGY_PATH)
+    now = time.monotonic()
+    if (
+        not force_refresh
+        and _models_cache is not None
+        and _models_cache[0] == agy_str
+        and (now - _models_cache[1]) < _MODELS_CACHE_TTL
+    ):
+        return _models_cache[2]
+
+    proc = await asyncio.create_subprocess_exec(
+        agy_str,
+        "models",
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    try:
+        stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=30.0)
+    except asyncio.TimeoutError as exc:
+        await _terminate_process(proc)
+        raise RuntimeError("Таймаут отримання списку моделей (`agy models`).") from exc
+
+    stdout = stdout_b.decode("utf-8", errors="replace")
+    stderr = stderr_b.decode("utf-8", errors="replace")
+
+    if proc.returncode != 0:
+        raise RuntimeError(f"Помилка `agy models` (код {proc.returncode}): {_tail(stderr or stdout)}")
+
+    models: list[tuple[str, str]] = []
+    for line in stdout.splitlines():
+        if "\t" not in line:
+            continue
+        model_id, display_name = line.split("\t", 1)
+        model_id = model_id.strip()
+        display_name = display_name.strip()
+        if model_id:
+            models.append((model_id, display_name or model_id))
+
+    if not models:
+        raise RuntimeError(f"Не вдалося розпізнати список моделей із `agy models`: {_tail(stdout)}")
+
+    _models_cache = (agy_str, now, models)
+    return models
+
+
+def _extract_last_json_line(stdout: str) -> dict | None:
+    for line in reversed(stdout.splitlines()):
+        stripped = line.strip()
+        if stripped.startswith("{"):
+            try:
+                parsed = json.loads(stripped)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(parsed, dict):
+                return parsed
+    return None
+
+
+async def run_prompt(
+    settings: Settings,
+    prompt: str,
+    cwd: Path | str,
+    model: str,
+    mode: str = "",
+    conversation_id: str | None = None,
+) -> AgyResult:
+    """Execute a single non-interactive prompt via `agy -p`."""
+    args: list[str] = [
+        str(settings.AGY_PATH),
+        "-p",
+        prompt,
+        "--output-format",
+        "json",
+        "--print-timeout",
+        settings.AGY_TIMEOUT,
+        "--disable-slash-commands",
+        "--model",
+        model,
+    ]
+    if mode:
+        args.extend(["--mode", mode])
+    if conversation_id:
+        args.extend(["--conversation", conversation_id])
+
+    outer_timeout = parse_duration_seconds(settings.AGY_TIMEOUT) + 60.0
+    semaphore = _get_semaphore(settings.MAX_PARALLEL)
+
+    async with semaphore:
+        proc = await asyncio.create_subprocess_exec(
+            *args,
+            cwd=str(cwd),
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=outer_timeout)
+        except asyncio.TimeoutError:
+            await _terminate_process(proc)
+            return AgyResult(
+                ok=False,
+                text="",
+                conversation_id=conversation_id,
+                duration=None,
+                tokens=None,
+                raw_error=f"Перевищено час очікування ({settings.AGY_TIMEOUT} + 60s).",
+            )
+
+    stdout = stdout_b.decode("utf-8", errors="replace")
+    stderr = stderr_b.decode("utf-8", errors="replace")
+    payload = _extract_last_json_line(stdout)
+
+    if payload is None:
+        err_msg = _tail(stderr or stdout) or f"agy завершився з кодом {proc.returncode} без JSON-відповіді."
+        return AgyResult(
+            ok=False,
+            text="",
+            conversation_id=conversation_id,
+            duration=None,
+            tokens=None,
+            raw_error=err_msg,
+        )
+
+    status = payload.get("status")
+    returned_conv_id = payload.get("conversation_id") or conversation_id
+    duration = payload.get("duration_seconds")
+    usage = payload.get("usage")
+    tokens = usage.get("total_tokens") if isinstance(usage, dict) else None
+    response_text = payload.get("response") or ""
+
+    if proc.returncode != 0 or status != "SUCCESS":
+        err_detail = payload.get("error") or payload.get("message") or _tail(stderr) or response_text
+        if not err_detail:
+            err_detail = f"status={status!r}, exit_code={proc.returncode}"
+        return AgyResult(
+            ok=False,
+            text=str(response_text),
+            conversation_id=returned_conv_id,
+            duration=float(duration) if isinstance(duration, (int, float)) else None,
+            tokens=int(tokens) if isinstance(tokens, int) else None,
+            raw_error=_tail(str(err_detail)),
+        )
+
+    return AgyResult(
+        ok=True,
+        text=str(response_text),
+        conversation_id=returned_conv_id,
+        duration=float(duration) if isinstance(duration, (int, float)) else None,
+        tokens=int(tokens) if isinstance(tokens, int) else None,
+        raw_error="",
+    )
