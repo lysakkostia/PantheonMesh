@@ -50,10 +50,17 @@ class TestConfig(unittest.TestCase):
             self.assertTrue(settings.NOTIFY_ENABLED)
             self.assertIsNone(settings.NOTIFY_THREAD_ID)
             self.assertFalse(settings.NOTIFY_ROUTE_BY_PROJECT)
+            self.assertTrue(settings.NOTIFY_INCLUDE_USAGE)
             self.assertEqual(settings.AGENT_BACKEND, "agy")
             self.assertTrue(settings.AUTO_START_REMOTE_CONTROL)
             self.assertEqual(settings.PLAN_EXECUTE_MODE, "accept-edits")
             self.assertEqual(settings.AGY_SETTINGS, "")
+            self.assertEqual(settings.DEFAULT_CONTEXT_POLICY, "auto")
+            self.assertEqual(settings.CONTEXT_AUTO_IDLE_MINUTES, 120)
+            self.assertEqual(settings.CONTEXT_AUTO_MAX_TOKENS, 120000)
+            self.assertEqual(settings.LOCAL_CONTEXT_BUDGET_STEPS, 35)
+            self.assertTrue(settings.LOCAL_HOOKS_ENABLED)
+            self.assertTrue(settings.POST_RUN_GIT_STATUS)
 
             custom_dir = (tmp_path / "custom_files").resolve()
             with patch.dict(
@@ -70,8 +77,15 @@ class TestConfig(unittest.TestCase):
                     "NOTIFY_ENABLED": "false",
                     "NOTIFY_THREAD_ID": "456",
                     "NOTIFY_ROUTE_BY_PROJECT": "true",
+                    "NOTIFY_INCLUDE_USAGE": "false",
                     "PLAN_EXECUTE_MODE": "auto",
                     "AGY_SETTINGS": '{"effort":"high"}',
+                    "DEFAULT_CONTEXT_POLICY": "sticky",
+                    "CONTEXT_AUTO_IDLE_MINUTES": "45",
+                    "CONTEXT_AUTO_MAX_TOKENS": "80000",
+                    "LOCAL_CONTEXT_BUDGET_STEPS": "25",
+                    "LOCAL_HOOKS_ENABLED": "false",
+                    "POST_RUN_GIT_STATUS": "false",
                 },
                 clear=True,
             ):
@@ -85,8 +99,15 @@ class TestConfig(unittest.TestCase):
             self.assertFalse(custom_settings.NOTIFY_ENABLED)
             self.assertEqual(custom_settings.NOTIFY_THREAD_ID, 456)
             self.assertTrue(custom_settings.NOTIFY_ROUTE_BY_PROJECT)
+            self.assertFalse(custom_settings.NOTIFY_INCLUDE_USAGE)
             self.assertEqual(custom_settings.PLAN_EXECUTE_MODE, "auto")
             self.assertEqual(custom_settings.AGY_SETTINGS, '{"effort":"high"}')
+            self.assertEqual(custom_settings.DEFAULT_CONTEXT_POLICY, "sticky")
+            self.assertEqual(custom_settings.CONTEXT_AUTO_IDLE_MINUTES, 45)
+            self.assertEqual(custom_settings.CONTEXT_AUTO_MAX_TOKENS, 80000)
+            self.assertEqual(custom_settings.LOCAL_CONTEXT_BUDGET_STEPS, 25)
+            self.assertFalse(custom_settings.LOCAL_HOOKS_ENABLED)
+            self.assertFalse(custom_settings.POST_RUN_GIT_STATUS)
 
     def test_load_settings_invalid_plan_execute_mode_raises(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -94,6 +115,20 @@ class TestConfig(unittest.TestCase):
             with patch.dict(
                 os.environ,
                 {"USERPROFILE": tmp, "PLAN_EXECUTE_MODE": "plan"},
+                clear=True,
+            ):
+                with self.assertRaises(ValueError):
+                    load_settings(env_path=env_file)
+            with patch.dict(
+                os.environ,
+                {"USERPROFILE": tmp, "DEFAULT_CONTEXT_POLICY": "invalid"},
+                clear=True,
+            ):
+                with self.assertRaises(ValueError):
+                    load_settings(env_path=env_file)
+            with patch.dict(
+                os.environ,
+                {"USERPROFILE": tmp, "CONTEXT_AUTO_IDLE_MINUTES": "-5"},
                 clear=True,
             ):
                 with self.assertRaises(ValueError):

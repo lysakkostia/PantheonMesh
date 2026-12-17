@@ -10,13 +10,13 @@ To eliminate ambiguity between Telegram Bot API concepts, Antigravity CLI (`agy`
 
 | Term | Category | Definition |
 |---|---|---|
-| **`TopicState`** | Entity (`storage.py`) | Persisted SQLite record in `topics` storing `(chat_id, thread_id)`, `title`, `project_path`, `model`, `mode`, `conversation_id`, and `updated_at`. |
+| **`TopicState`** | Entity (`storage.py`) | Persisted SQLite record in `topics` storing `(chat_id, thread_id)`, `title`, `project_path`, `model`, `mode`, `conversation_id`, `context_policy`, `last_tokens`, and `updated_at`. |
 | **`ThreadId`** | Identifier | Telegram `message_thread_id` identifying a forum topic in a supergroup. `None` (General topic or private chat) is normalized to `0`. |
 | **`OwnerUser`** | Security Principal | The single Telegram numeric `user_id` (`OWNER_USER_ID`) authorized to control the bot once setup mode completes. |
 | **`AllowedChat`** | Security Boundary | Optional Telegram supergroup `chat_id` (`ALLOWED_CHAT_ID`, e.g., `-100...`). When set, only this supergroup and the `OwnerUser` private chat are accepted. |
 | **`AllowedRoots`** | Security Boundary | Tuple of resolved absolute directories (`ALLOWED_ROOTS` + `DATA_DIR/topics`) inside which `/project` bindings must reside. |
 | **`SetupMode`** | Lifecycle State | Initial restricted state when `OWNER_USER_ID` is unset: only `/id` is processed so the owner can discover `user_id` and `chat_id`. |
-| **`AgyResult`** | Value Object (`agy_runner.py`) | Immutable result of a single `agy -p` execution containing `ok`, `text`, `conversation_id`, `duration`, `tokens`, and `raw_error`. |
+| **`AgyResult`** | Value Object (`agy_runner.py`) | Immutable result of a single `agy -p` execution containing `ok`, `text`, `conversation_id`, `duration`, `tokens`, `raw_error`, and optional `input_tokens`, `output_tokens`, `cache_read_tokens`. |
 | **`ConversationId`** | Session Token | UUID returned by `agy -p --output-format json` and passed back via `--conversation` to preserve multi-turn agent context. |
 | **`ExecutionMode`** | CLI Flag | Optional `agy --mode` preset (`plan`, `accept-edits`, `auto`, or empty string for CLI default). |
 | **`RemoteControlInstance`** | Active Integration | An Antigravity CLI Remote Control session (`agy remote-control start --session`) visible on `antigravity.google.com`, sharing the local CLI conversation history with PantheonMesh. |
@@ -26,4 +26,7 @@ To eliminate ambiguity between Telegram Bot API concepts, Antigravity CLI (`agy`
 | **`PersonaBot`** | Planned Integration | An optional secondary Telegram `Bot` token bound to an `AgentProfile` inside the single PantheonMesh process so that god persona posts with its own avatar and display name. |
 | **`WorkerNode`** | Planned Integration | A distinct host machine (`win`, `mac`) running a local agent/worker with OS-specific directory mappings and task locking. |
 | **`LifecycleNotifyHook`** | Active Integration (`notify_hook.py`) | Native Antigravity `hooks.json` (`Stop` / `PreToolUse:ask_question`) command hook invoking `pantheonmesh.notify_hook` to push one-way turn-completion and input-wait alerts with Remote Control links to Telegram across App, IDE, and CLI. |
+| **`ContextPolicy`** | Policy (`context_hooks.py`) | Per-topic session retention mode (`ephemeral`, `auto`, or `sticky`) governing whether `ConversationId` resets every turn, auto-resets on idle/token thresholds, or persists until `/new` / `[🧹 Нова сесія]`. |
+| **`ContextHookToolkit`** | Shared Core (`context_hooks.py`, `local_hooks.py`) | Zero-token PC-side helpers for recent file indexing, git status/diff inspection, Markdown checklist shortcuts, `file:///` sanitization, and reusable Antigravity `SessionStart`/`PreInvocation` hooks across repositories. |
+| **`WorkspaceSnapshot`** | Value Text (`context_hooks.py`) | Compact deterministic summary of a workspace (git branch/dirty state, key project markers, and recent files) injected on fresh Telegram turns and Antigravity `SessionStart`. |
 | **`SDDGate`** | Verification Policy | Automated 4-stage audit executed by `scripts/gate_verify.py` (unit tests, code convention lint, doc audit, RTM audit). |

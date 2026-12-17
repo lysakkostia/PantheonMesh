@@ -11,6 +11,7 @@ from aiogram.types import BotCommand, BotCommandScopeAllGroupChats, BotCommandSc
 
 from pantheonmesh.config import load_settings
 from pantheonmesh.handlers import create_router
+from pantheonmesh.local_hooks import ensure_local_hooks_installed
 from pantheonmesh.notify_hook import ensure_notify_hook_installed
 from pantheonmesh.remote_control import ensure_remote_control_started
 from pantheonmesh.security import AccessControlMiddleware
@@ -23,6 +24,11 @@ BOT_COMMANDS = [
     BotCommand(command="mode", description="Режим agy (plan|accept-edits|auto|default)"),
     BotCommand(command="project", description="Прив'язати папку проєкту"),
     BotCommand(command="send", description="Надіслати файл або фото з ПК"),
+    BotCommand(command="ls", description="Останні файли з кнопками відправки"),
+    BotCommand(command="git_status", description="Стан git у папці проєкту"),
+    BotCommand(command="diff", description="Переглянути git diff у проєкті"),
+    BotCommand(command="list", description="Керування Markdown-списком у темі"),
+    BotCommand(command="context", description="Політика сесії (ephemeral|auto|sticky)"),
     BotCommand(command="plan", description="Створити план із кнопками підтвердження"),
     BotCommand(command="cancel", description="Скасувати активний план у темі"),
     BotCommand(command="web", description="Відкрити сесію у Web Remote Control"),
@@ -80,6 +86,14 @@ async def _run() -> int:
                 )
         except Exception as exc:
             logger.warning("Помилка автоінсталяції lifecycle notify hook: %s", exc)
+
+    if settings.AGENT_BACKEND == "agy" and settings.LOCAL_HOOKS_ENABLED:
+        try:
+            local_hook_path = await asyncio.to_thread(ensure_local_hooks_installed, settings)
+            if local_hook_path is not None:
+                logger.info("Local context hook активний: %s", local_hook_path)
+        except Exception as exc:
+            logger.warning("Помилка автоінсталяції local context hook: %s", exc)
 
     bot = Bot(token=settings.BOT_TOKEN)
     dp = Dispatcher()

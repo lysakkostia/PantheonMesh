@@ -95,7 +95,12 @@ class TestAgyRunner(unittest.IsolatedAsyncioTestCase):
                 "status": "SUCCESS",
                 "response": "Готово",
                 "duration_seconds": 1.25,
-                "usage": {"total_tokens": 512},
+                "usage": {
+                    "total_tokens": 512,
+                    "input_tokens": 412,
+                    "output_tokens": 100,
+                    "cache_read_tokens": 300,
+                },
             }
         ).encode("utf-8")
         proc = _FakeProcess(0, b"log line\n" + payload + b"\n")
@@ -126,6 +131,9 @@ class TestAgyRunner(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res.text, "Готово")
         self.assertEqual(res.conversation_id, "conv-abc")
         self.assertEqual(res.tokens, 512)
+        self.assertEqual(res.input_tokens, 412)
+        self.assertEqual(res.output_tokens, 100)
+        self.assertEqual(res.cache_read_tokens, 300)
         called_args = mock_exec.call_args.args
         self.assertIn("--mode", called_args)
         self.assertIn("plan", called_args)

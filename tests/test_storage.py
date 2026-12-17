@@ -39,6 +39,8 @@ class TestStorage(unittest.IsolatedAsyncioTestCase):
             topic = await get_topic(settings, -100999, None, title="General")
             self.assertEqual(topic.thread_id, 0)
             self.assertEqual(topic.model, "gemini-4-hydrogen-medium")
+            self.assertEqual(topic.context_policy, "auto")
+            self.assertEqual(topic.last_tokens, 0)
             self.assertTrue(Path(topic.project_path).is_dir())
 
             updated = await update_topic(
@@ -47,9 +49,13 @@ class TestStorage(unittest.IsolatedAsyncioTestCase):
                 None,
                 model="claude-opus-5-5-medium",
                 conversation_id="conv-123",
+                context_policy="sticky",
+                last_tokens=4200,
             )
             self.assertEqual(updated.model, "claude-opus-5-5-medium")
             self.assertEqual(updated.conversation_id, "conv-123")
+            self.assertEqual(updated.context_policy, "sticky")
+            self.assertEqual(updated.last_tokens, 4200)
 
             await get_topic(settings, -100999, 77, title="Code")
             topics = await list_topics(settings, -100999)
@@ -91,6 +97,8 @@ class TestStorage(unittest.IsolatedAsyncioTestCase):
             self.assertTrue((data_dir / "pantheon.db").exists())
             migrated = await get_topic(legacy_settings, -100999, 7)
             self.assertEqual(migrated.conversation_id, "c1")
+            self.assertEqual(migrated.context_policy, "auto")
+            self.assertEqual(migrated.last_tokens, 0)
 
 
 if __name__ == "__main__":

@@ -28,19 +28,19 @@ This Software Requirements Specification (SRS) defines the normative requirement
 8. Hybrid Telegram + Antigravity Remote Control web handoff (`/web` + `🌐 Відкрити в Web` button sharing `ConversationId`).
 9. Two-phase interactive plan approval with inline buttons (`/plan`, `/cancel`, `[✅ Виконати]`, `[✏️ Правки]`, `[❌ Скасувати]`) and typed execution hooks (`REQ-FR-10`).
 10. Cross-surface Antigravity turn-completion and input-wait Telegram notifications via native `hooks.json` with 1-tap Remote Control handoff (`REQ-FR-20`).
+11. Token optimization, automatic per-topic context lifecycle (`ephemeral` / `auto` / `sticky`), zero-token local/Telegram fast-path commands (`/ls`, `/git_status`, `/diff`, `/list`), and reusable Antigravity `SessionStart`/`PreInvocation` hooks + multi-project CLI (`REQ-FR-16`).
 
 #### Planned Roadmap (Controlled Future Increments):
 1. Voice message and video note (`video_note`) transcription via `ffmpeg` + `faster-whisper` (`REQ-FR-11`).
 2. Multi-host worker routing (`@mac` / `@win`) with task leases (`REQ-FR-13`).
 3. Dual-repo Git + Google Drive synchronization (`REQ-FR-14`).
 4. Life assistant media workflows: Turkish receipt parsing, product photo catalog, and personal `.md` trackers (`REQ-FR-15`).
-5. Token optimization, per-topic context policies (`ephemeral` / `auto` / `sticky`), and deterministic PC-side hooks (`REQ-FR-16`).
-6. Programmatic forum topic provisioning (`create_forum_topic`) & per-topic rule profiles (e.g. `Ration.md`, `context_policy`, silent notes mode) (`REQ-FR-17`).
-7. Pantheon specialized god personas (`AgentProfile`) and optional multi-avatar Telegram `PersonaBot` delivery (`REQ-FR-18`).
-8. Safe Markdown-to-Telegram HTML formatting (`###`, `**bold**`, code blocks) with automatic plain-text fallback (`REQ-FR-19`).
+5. Programmatic forum topic provisioning (`create_forum_topic`) & per-topic rule profiles (e.g. `Ration.md`, `context_policy`, silent notes mode) (`REQ-FR-17`).
+6. Pantheon specialized god personas (`AgentProfile`) and optional multi-avatar Telegram `PersonaBot` delivery (`REQ-FR-18`).
+7. Safe Markdown-to-Telegram HTML formatting (`###`, `**bold**`, code blocks) with automatic plain-text fallback (`REQ-FR-19`).
 
 ### 1.3 Definitions, Acronyms, and Ubiquitous Language
-All domain concepts (`TopicState`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `PendingPlan`, `PlanHookRegistry`, `AgentProfile`, `PersonaBot`, `WorkerNode`, `LifecycleNotifyHook`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
+All domain concepts (`TopicState`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `PendingPlan`, `PlanHookRegistry`, `ContextPolicy`, `ContextHookToolkit`, `WorkspaceSnapshot`, `AgentProfile`, `PersonaBot`, `WorkerNode`, `LifecycleNotifyHook`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
 
 ### 1.4 Specification-Driven Development (SDD) Protocol
 Development follows the four-phase SDD loop documented in [`docs/CODING_CONVENTION.md`](../docs/CODING_CONVENTION.md) and enforced by [`scripts/gate_verify.py`](../scripts/gate_verify.py):
@@ -191,20 +191,24 @@ PantheonMesh runs as a local long-polling Telegram bot daemon on the host workst
   3. **Duplicate, Subagent & Noise Filtering**:
      - Suppresses notifications when `PANTHEONMESH_ORIGIN=telegram` is set in the child environment (injected by `agy_runner.py` for Telegram-originated prompts) to prevent duplicate alerts.
      - Skips premature notifications when `fullyIdle` is `false` (background tasks/subagents still running), skips `terminationReason == "USER_CANCELED"` by default, and ignores child subagent stops when `ANTIGRAVITY_ROOT_CONVERSATION_ID` differs from `conversationId`.
-  4. **Surface-Aware Notification & Remote Control Deep-Link**: Detects the originating surface from `transcriptPath` (`App` / `CLI` / `IDE`), formats a compact notification containing machine hostname (`socket.gethostname()`), surface badge, project name (`cwd` / `workspacePaths`), termination/wait reason, and chat title/task summary (`ConversationService` title/summary when `ANTIGRAVITY_LS_ADDRESS` & `ANTIGRAVITY_CSRF_TOKEN` are present, plus `lastUserInput`), and attaches a `🌐 Відкрити в Web` inline URL button using `REMOTE_CONTROL_APP_INSTANCE_ID` (for App chats) or `REMOTE_CONTROL_INSTANCE_ID` (for CLI chats), falling back to `https://antigravity.google.com`.
+  4. **Surface-Aware Notification & Remote Control Deep-Link**: Detects the originating surface from `transcriptPath` (`App` / `CLI` / `IDE`), formats a compact notification containing machine hostname (`socket.gethostname()`), surface badge, project name (`cwd` / `workspacePaths`), termination/wait reason, chat title/task summary (`ConversationService` title/summary when `ANTIGRAVITY_LS_ADDRESS` & `ANTIGRAVITY_CSRF_TOKEN` are present, plus `lastUserInput`), and optional remaining account quota summary parsed fail-open from `agy usage --json` (`NOTIFY_INCLUDE_USAGE`, default `true`), and attaches a `🌐 Відкрити в Web` inline URL button using `REMOTE_CONTROL_APP_INSTANCE_ID` (for App chats) or `REMOTE_CONTROL_INSTANCE_ID` (for CLI chats), falling back to `https://antigravity.google.com`.
   5. **Topic Routing, Queue Provisioning & Safe Hook Installer**: Routes alerts into `ALLOWED_CHAT_ID` at `NOTIFY_THREAD_ID` (default `0`, General topic), with optional `NOTIFY_ROUTE_BY_PROJECT=true` lookup matching `cwd` against `topics.project_path` in `pantheon.db` before falling back to `NOTIFY_THREAD_ID`. Provides non-destructive JSON merge CLI commands (`--install-global`, `--install-workspace`, `--uninstall`, `--create-topic`, `--test-notify`), idempotent startup hook sync (`ensure_notify_hook_installed` in `pantheonmesh/__main__.py`), and a `NOTIFY_ENABLED` kill switch.
+
+#### REQ-FR-16: Token Optimization, Context Lifecycle & Reusable Local/Telegram Hooks
+* **Description**: The system shall minimize token consumption and response latency across both the Telegram bot and local Antigravity sessions (App GUI, IDE, CLI) by automating per-topic session lifecycle, injecting deterministic workspace context once on fresh sessions, and offloading file discovery, git inspection, and list edits to reusable local Python utilities and native Antigravity `hooks.json` hooks.
+* **Acceptance Criteria**:
+  1. **Shared Deterministic Fast-Path Core (`pantheonmesh/context_hooks.py`)**: Zero-token local discovery, git inspection, and Markdown checklist helpers shared across Telegram handlers and local CLI/hooks — `/ls [root|query]` (recent files list with 2-column inline buttons `ls:<idx>` to send files directly), `/git_status`, `/diff [stat]`, and `/list [file] [add|done|rm <text>]` (sandboxed Markdown checklist editor defaulting to `shopping.md`; Telegram commands use underscores because Telegram Bot API rejects hyphens).
+  2. **First-Turn Pre-Prompt Context Enrichment**: Append `build_file_bridge_hint(allowed_roots)` and a compact local workspace/recent-files snapshot (`build_first_turn_enrichment`) **only** when starting a fresh session (`effective_conversation_id == ""`), avoiding redundant token overhead on follow-up turns.
+  3. **Automatic Context Lifecycle (`/context [ephemeral|auto|sticky]`)**: Persist `context_policy` (`ephemeral` | `auto` | `sticky`, defaulting to `DEFAULT_CONTEXT_POLICY="auto"`) and `last_tokens` in SQLite `topics` (with automatic `ALTER TABLE` schema migration):
+     - `ephemeral`: never carries `conversation_id` across turns.
+     - `auto`: automatically resets `conversation_id` when idle time exceeds `CONTEXT_AUTO_IDLE_MINUTES` (default `120`) or `last_tokens` reaches `CONTEXT_AUTO_MAX_TOKENS` (default `120000`), notifying the user concisely.
+     - `sticky`: preserves `conversation_id` until `/new` or a 1-tap `[🧹 Нова сесія]` (`ctx:new`) inline button attached alongside `[🌐 Відкрити в Web]`.
+  4. **Post-Run Sanitization, Token Breakdown & Git Summary**: Strip raw `file:///` Markdown links (rewriting `file:///` link targets to their label or basename) while preserving HTTP/HTTPS links; parse `input_tokens`, `output_tokens`, and `cache_read_tokens` in `AgyResult` and render `new / cached tok` in the footer when cache metrics are present; optionally append a compact 1-line `git status` note in bound git repositories when `POST_RUN_GIT_STATUS=true`.
+  5. **Reusable Local Antigravity Hook & Multi-Project CLI (`pantheonmesh/local_hooks.py`)**: Native fail-open `hooks.json` (`pantheonmesh-context`) supporting `SessionStart` (injects a compact zero-tool-call `WorkspaceSnapshot` via strict protojson `injectSteps`) and debounced `PreInvocation` (gated on `invocationNum == 0`, persisting threshold state in `<artifactDirectoryPath>/scratch/.pantheon_context_hook.json`, emitting a one-time `/compact` / `.agents/handover.md` budget notice once `initialNumSteps >= LOCAL_CONTEXT_BUDGET_STEPS`). Skips child subagents and `PANTHEONMESH_ORIGIN=telegram`. Provides non-destructive `--install-global`, `--install-workspace [PATH]`, `--uninstall-global`, `--uninstall-workspace [PATH]`, idempotent startup sync, plus standalone zero-token CLI subcommands (`snapshot`, `recent`, `git-status`, `diff`, `list`, `sanitize`) reusable in any project.
 
 ---
 
 ### 3.2 Functional Requirements — Planned Roadmap
-
-#### REQ-FR-16: Token Optimization, Automatic Context Lifecycle & Deterministic Local Hooks (Planned)
-* **Description**: The system shall minimize token consumption and response latency by automating session lifecycle per topic and offloading deterministic discovery/formatting steps to local PC-side hooks before invoking `agy`.
-* **Planned Acceptance Criteria**:
-  1. **Pre-LLM Fast-Path Hook**: Zero-token local handlers for deterministic operations (`/ls [root]` with inline buttons to send recent files, `/git-status`, `/diff`, and deterministic list edits like `shopping.md`) before invoking `agy`.
-  2. **Pre-Prompt Context Enrichment Hook**: Inject a lightweight local index of recent files in allowed folders (`Desktop`/`Downloads`/workspace) and append the file-bridge system hint only on the first turn of a fresh session (`conversation_id == ""`).
-  3. **Context Lifecycle Hook (`/context <ephemeral|auto|sticky>`)**: `ephemeral` (e.g. `#btw` topics) never carries `conversation_id` across turns; `auto` automatically resets stale or bloated sessions (by idle timeout or token threshold) without manual mobile management; `sticky` preserves the session until `/new` with an optional `[🧹 Нова сесія]` button.
-  4. **Post-Run Verification & Sanitization Hook**: Strip raw `file:///` Markdown links from plain-text Telegram output, display separate `new` vs `cache_read_tokens` counts in the footer, and optionally surface `git status` or test status in bound project topics.
 
 #### REQ-FR-17: Programmatic Forum Topic Provisioning & Per-Topic Rule Profiles (Planned)
 * **Description**: The system shall allow creating, renaming, and closing Telegram supergroup forum topics programmatically (via Bot API `create_forum_topic` / `edit_forum_topic` / `close_forum_topic` from `/topic` or local CLI), and binding per-topic rule profiles automatically.

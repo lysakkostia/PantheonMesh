@@ -35,6 +35,11 @@ C:\Python314\python.exe -m venv .venv
 - `/mode <plan|accept-edits|auto|default>` — режим виконання `agy`
 - `/project <шлях>` — прив'язати тему до директорії всередині `ALLOWED_ROOTS`
 - `/send <шлях|назва>` — знайти і надіслати файл або фото з дозволених папок (`ALLOWED_FILE_ROOTS`, за замовчуванням Desktop, Downloads і папка теми)
+- `/ls [фільтр]` — показати останні файли з дозволених папок із кнопками миттєвої відправки (без витрати токенів)
+- `/git_status` — стан git у прив'язаній папці проєкту (без витрати токенів)
+- `/diff [stat]` — перегляд `git diff` (або `--stat`) у проєкті
+- `/list [файл] [add|done|rm <текст>]` — швидке керування Markdown-списком (за замовчуванням `shopping.md`)
+- `/context [ephemeral|auto|sticky]` — політика збереження контексту теми
 - `/plan <задача>` — сформувати план (`--mode plan`) з інтерактивними кнопками `[✅ Виконати]`, `[✏️ Правки]`, `[❌ Скасувати]`
 - `/cancel` — скасувати активний план у поточній темі
 - `/web` — статус `agy remote-control` і кнопка переходу у Web-інтерфейс для поточної сесії
@@ -55,4 +60,11 @@ C:\Python314\python.exe -m venv .venv
 ```powershell
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 .venv\Scripts\python.exe scripts/gate_verify.py
+```
+
+Локальні контекстні хуки та утиліти (`REQ-FR-16`, придатні для перевикористання в будь-якому репозиторії):
+```powershell
+.venv\Scripts\python.exe -m pantheonmesh.local_hooks --install-global
+.venv\Scripts\python.exe -m pantheonmesh.local_hooks --install-workspace S:\path\to\other-repo
+.venv\Scripts\python.exe -m pantheonmesh.local_hooks snapshot .
 ```

@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 VALID_PLAN_EXECUTE_MODES = frozenset({"accept-edits", "auto"})
+VALID_CONTEXT_POLICIES = frozenset({"ephemeral", "auto", "sticky"})
 
 
 def _parse_optional_int(raw: str | None, name: str) -> int | None:
@@ -34,6 +35,16 @@ def _parse_bool(raw: str | None, default: bool) -> bool:
     if val in {"0", "false", "no", "off"}:
         return False
     raise ValueError(f"Очікується булеве значення (true/false), отримано: {raw!r}")
+
+
+def _parse_non_negative_int(raw: str | None, name: str, default: int) -> int:
+    if raw is None or not raw.strip():
+        return default
+    val = _parse_optional_int(raw, name)
+    assert val is not None
+    if val < 0:
+        raise ValueError(f"Змінна {name} має бути невід'ємним цілим числом, отримано: {val}")
+    return val
 
 
 def parse_duration_seconds(raw: str) -> float:
@@ -88,8 +99,15 @@ class Settings:
     NOTIFY_ENABLED: bool = True
     NOTIFY_THREAD_ID: int | None = None
     NOTIFY_ROUTE_BY_PROJECT: bool = False
+    NOTIFY_INCLUDE_USAGE: bool = True
     PLAN_EXECUTE_MODE: str = "accept-edits"
     AGY_SETTINGS: str = ""
+    DEFAULT_CONTEXT_POLICY: str = "auto"
+    CONTEXT_AUTO_IDLE_MINUTES: int = 120
+    CONTEXT_AUTO_MAX_TOKENS: int = 120000
+    LOCAL_CONTEXT_BUDGET_STEPS: int = 35
+    LOCAL_HOOKS_ENABLED: bool = True
+    POST_RUN_GIT_STATUS: bool = True
 
     @property
     def topics_dir(self) -> Path:
@@ -164,12 +182,35 @@ def load_settings(env_path: Path | None = None) -> Settings:
     notify_enabled = _parse_bool(os.getenv("NOTIFY_ENABLED"), True)
     notify_thread_id = _parse_optional_int(os.getenv("NOTIFY_THREAD_ID"), "NOTIFY_THREAD_ID")
     notify_route_by_project = _parse_bool(os.getenv("NOTIFY_ROUTE_BY_PROJECT"), False)
+    notify_include_usage = _parse_bool(os.getenv("NOTIFY_INCLUDE_USAGE"), True)
     plan_execute_mode = os.getenv("PLAN_EXECUTE_MODE", "").strip().lower() or "accept-edits"
     if plan_execute_mode not in VALID_PLAN_EXECUTE_MODES:
         raise ValueError(
             f"PLAN_EXECUTE_MODE має бути одним із {sorted(VALID_PLAN_EXECUTE_MODES)}, отримано: {plan_execute_mode!r}"
         )
     agy_settings = os.getenv("AGY_SETTINGS", "").strip()
+    default_context_policy = os.getenv("DEFAULT_CONTEXT_POLICY", "").strip().lower() or "auto"
+    if default_context_policy not in VALID_CONTEXT_POLICIES:
+        raise ValueError(
+            f"DEFAULT_CONTEXT_POLICY має бути одним із {sorted(VALID_CONTEXT_POLICIES)}, отримано: {default_context_policy!r}"
+        )
+    context_auto_idle_minutes = _parse_non_negative_int(
+        os.getenv("CONTEXT_AUTO_IDLE_MINUTES"),
+        "CONTEXT_AUTO_IDLE_MINUTES",
+        120,
+    )
+    context_auto_max_tokens = _parse_non_negative_int(
+        os.getenv("CONTEXT_AUTO_MAX_TOKENS"),
+        "CONTEXT_AUTO_MAX_TOKENS",
+        120000,
+    )
+    local_context_budget_steps = _parse_non_negative_int(
+        os.getenv("LOCAL_CONTEXT_BUDGET_STEPS"),
+        "LOCAL_CONTEXT_BUDGET_STEPS",
+        35,
+    )
+    local_hooks_enabled = _parse_bool(os.getenv("LOCAL_HOOKS_ENABLED"), True)
+    post_run_git_status = _parse_bool(os.getenv("POST_RUN_GIT_STATUS"), True)
 
     return Settings(
         BOT_TOKEN=bot_token,
@@ -191,6 +232,13 @@ def load_settings(env_path: Path | None = None) -> Settings:
         NOTIFY_ENABLED=notify_enabled,
         NOTIFY_THREAD_ID=notify_thread_id,
         NOTIFY_ROUTE_BY_PROJECT=notify_route_by_project,
+        NOTIFY_INCLUDE_USAGE=notify_include_usage,
         PLAN_EXECUTE_MODE=plan_execute_mode,
         AGY_SETTINGS=agy_settings,
+        DEFAULT_CONTEXT_POLICY=default_context_policy,
+        CONTEXT_AUTO_IDLE_MINUTES=context_auto_idle_minutes,
+        CONTEXT_AUTO_MAX_TOKENS=context_auto_max_tokens,
+        LOCAL_CONTEXT_BUDGET_STEPS=local_context_budget_steps,
+        LOCAL_HOOKS_ENABLED=local_hooks_enabled,
+        POST_RUN_GIT_STATUS=post_run_git_status,
     )

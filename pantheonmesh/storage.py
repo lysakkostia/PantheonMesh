@@ -12,7 +12,9 @@ from pathlib import Path
 
 from pantheonmesh.config import Settings
 
-ALLOWED_UPDATE_FIELDS = frozenset({"title", "project_path", "model", "mode", "conversation_id"})
+ALLOWED_UPDATE_FIELDS = frozenset(
+    {"title", "project_path", "model", "mode", "conversation_id", "context_policy", "last_tokens"}
+)
 
 
 @dataclass(frozen=True)
@@ -27,6 +29,8 @@ class TopicState:
     mode: str
     conversation_id: str
     updated_at: str
+    context_policy: str = "auto"
+    last_tokens: int = 0
 
 
 @dataclass(frozen=True)
@@ -62,6 +66,7 @@ def _connect(db_path: Path) -> sqlite3.Connection:
 
 
 def _row_to_topic(row: sqlite3.Row) -> TopicState:
+    keys = row.keys()
     return TopicState(
         chat_id=row["chat_id"],
         thread_id=row["thread_id"],
@@ -71,6 +76,8 @@ def _row_to_topic(row: sqlite3.Row) -> TopicState:
         mode=row["mode"] or "",
         conversation_id=row["conversation_id"] or "",
         updated_at=row["updated_at"],
+        context_policy=(row["context_policy"] or "auto") if "context_policy" in keys else "auto",
+        last_tokens=int(row["last_tokens"] or 0) if "last_tokens" in keys else 0,
     )
 
 
@@ -106,11 +113,20 @@ def _init_db_sync(settings: Settings) -> None:
                 model TEXT NOT NULL,
                 mode TEXT NOT NULL DEFAULT '',
                 conversation_id TEXT NOT NULL DEFAULT '',
+                context_policy TEXT NOT NULL DEFAULT 'auto',
+                last_tokens INTEGER NOT NULL DEFAULT 0,
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY (chat_id, thread_id)
             )
             """
         )
+        existing_cols = {
+            row["name"] for row in conn.execute("PRAGMA table_info(topics)").fetchall()
+        }
+        if "context_policy" not in existing_cols:
+            conn.execute("ALTER TABLE topics ADD COLUMN context_policy TEXT NOT NULL DEFAULT 'auto'")
+        if "last_tokens" not in existing_cols:
+            conn.execute("ALTER TABLE topics ADD COLUMN last_tokens INTEGER NOT NULL DEFAULT 0")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS pending_plans (
@@ -159,8 +175,11 @@ def _get_topic_sync(settings: Settings, chat_id: int, thread_id: int, title: str
         now = _now_iso()
         conn.execute(
             """
-            INSERT INTO topics (chat_id, thread_id, title, project_path, model, mode, conversation_id, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO topics (
+                chat_id, thread_id, title, project_path, model, mode, conversation_id,
+                context_policy, last_tokens, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 chat_id,
@@ -170,6 +189,8 @@ def _get_topic_sync(settings: Settings, chat_id: int, thread_id: int, title: str
                 settings.DEFAULT_MODEL,
                 settings.DEFAULT_MODE,
                 "",
+                settings.DEFAULT_CONTEXT_POLICY,
+                0,
                 now,
             ),
         )

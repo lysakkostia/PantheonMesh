@@ -31,6 +31,9 @@ class AgyResult:
     duration: float | None
     tokens: int | None
     raw_error: str
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cache_read_tokens: int | None = None
 
 
 def get_topic_lock(chat_id: int, thread_id: int) -> asyncio.Lock:
@@ -115,6 +118,14 @@ async def list_models(settings: Settings, force_refresh: bool = False) -> list[t
 
     _models_cache = (agy_str, now, models)
     return models
+
+
+def _parse_usage_int(usage: dict[str, object], *keys: str) -> int | None:
+    for key in keys:
+        val = usage.get(key)
+        if isinstance(val, int) and not isinstance(val, bool):
+            return val
+    return None
 
 
 def _extract_last_json_line(stdout: str) -> dict | None:
@@ -214,7 +225,14 @@ async def run_prompt(
     returned_conv_id = payload.get("conversation_id") or conversation_id
     duration = payload.get("duration_seconds")
     usage = payload.get("usage")
-    tokens = usage.get("total_tokens") if isinstance(usage, dict) else None
+    tokens = _parse_usage_int(usage, "total_tokens") if isinstance(usage, dict) else None
+    input_tokens = _parse_usage_int(usage, "input_tokens", "prompt_tokens") if isinstance(usage, dict) else None
+    output_tokens = _parse_usage_int(usage, "output_tokens", "completion_tokens") if isinstance(usage, dict) else None
+    cache_read_tokens = (
+        _parse_usage_int(usage, "cache_read_tokens", "cached_tokens", "cache_read_input_tokens")
+        if isinstance(usage, dict)
+        else None
+    )
     response_text = payload.get("response") or ""
 
     if proc.returncode != 0 or status != "SUCCESS":
@@ -226,8 +244,11 @@ async def run_prompt(
             text=str(response_text),
             conversation_id=returned_conv_id,
             duration=float(duration) if isinstance(duration, (int, float)) else None,
-            tokens=int(tokens) if isinstance(tokens, int) else None,
+            tokens=tokens,
             raw_error=_tail(str(err_detail)),
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cache_read_tokens=cache_read_tokens,
         )
 
     return AgyResult(
@@ -235,6 +256,9 @@ async def run_prompt(
         text=str(response_text),
         conversation_id=returned_conv_id,
         duration=float(duration) if isinstance(duration, (int, float)) else None,
-        tokens=int(tokens) if isinstance(tokens, int) else None,
+        tokens=tokens,
         raw_error="",
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cache_read_tokens=cache_read_tokens,
     )

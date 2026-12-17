@@ -8,7 +8,24 @@ from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 LINK_PATTERN = re.compile(r"\[[^\]]+\]\(([^)\s]+)\)")
-REQUIRED_COMMANDS = ("id", "status", "model", "mode", "project", "send", "plan", "cancel", "web", "new", "help")
+REQUIRED_COMMANDS = (
+    "id",
+    "status",
+    "model",
+    "mode",
+    "project",
+    "send",
+    "ls",
+    "git_status",
+    "diff",
+    "list",
+    "context",
+    "plan",
+    "cancel",
+    "web",
+    "new",
+    "help",
+)
 
 
 def _markdown_files() -> list[Path]:
