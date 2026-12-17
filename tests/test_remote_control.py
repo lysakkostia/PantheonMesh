@@ -12,22 +12,32 @@ from hermesmesh.remote_control import (
     REMOTE_BASE_URL,
     build_remote_url,
     build_web_button_markup,
+    ensure_remote_control_started,
     get_remote_control_status,
 )
 
 
-def _make_settings() -> Settings:
+def _make_settings(
+    *,
+    agy_path: Path = Path("C:/fake/agy.exe"),
+    backend: str = "agy",
+    auto_start_rc: bool = True,
+    rc_name: str = "win-cli",
+) -> Settings:
     return Settings(
         BOT_TOKEN="",
         OWNER_USER_ID=1,
         ALLOWED_CHAT_ID=-1001,
-        AGY_PATH=Path("C:/fake/agy.exe"),
+        AGY_PATH=agy_path,
         DEFAULT_MODEL="gemini-4-hydrogen-medium",
         DEFAULT_MODE="",
         AGY_TIMEOUT="15m",
         MAX_PARALLEL=2,
         DATA_DIR=Path("data"),
         ALLOWED_ROOTS=(Path("data"),),
+        AGENT_BACKEND=backend,
+        AUTO_START_REMOTE_CONTROL=auto_start_rc,
+        REMOTE_CONTROL_NAME=rc_name,
     )
 
 
@@ -71,7 +81,7 @@ class TestRemoteControl(unittest.IsolatedAsyncioTestCase):
 
         running_proc = _FakeProcess(
             0,
-            b"Daemon status: running\nInstance name: win-cli\n",
+            b"Daemon status: running\nInstance name: win-cli (find it at https://antigravity.google.com)\n",
         )
         with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=running_proc)):
             status_ok = await get_remote_control_status(settings)
@@ -105,6 +115,52 @@ class TestRemoteControl(unittest.IsolatedAsyncioTestCase):
             status_timeout = await get_remote_control_status(settings)
         self.assertFalse(status_timeout.running)
         self.assertTrue(hanging_proc.killed)
+
+    async def test_ensure_remote_control_started(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_agy = Path(tmp) / "agy.exe"
+            fake_agy.write_text("", encoding="utf-8")
+
+            # Skipped for non-agy backends (e.g. claude)
+            claude_settings = _make_settings(agy_path=fake_agy, backend="claude")
+            with patch("asyncio.create_subprocess_exec", new=AsyncMock()) as mock_exec:
+                self.assertIsNone(await ensure_remote_control_started(claude_settings))
+            mock_exec.assert_not_awaited()
+
+            # Skipped when AUTO_START_REMOTE_CONTROL=False
+            disabled_settings = _make_settings(agy_path=fake_agy, auto_start_rc=False)
+            with patch("asyncio.create_subprocess_exec", new=AsyncMock()) as mock_exec:
+                self.assertIsNone(await ensure_remote_control_started(disabled_settings))
+            mock_exec.assert_not_awaited()
+
+            # Does not invoke `start` when already running
+            agy_settings = _make_settings(agy_path=fake_agy, rc_name="win-cli")
+            already_running = _FakeProcess(0, b"Daemon status: running\nInstance name: win-cli\n")
+            with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=already_running)) as mock_exec:
+                res = await ensure_remote_control_started(agy_settings)
+            self.assertIsNotNone(res)
+            self.assertTrue(res.running)
+            self.assertEqual(mock_exec.await_count, 1)
+
+            # Invokes `agy remote-control start --name win-cli --session` when not running
+            not_reg = _FakeProcess(0, b"Daemon status: not registered\nInstance name: not assigned yet\n")
+            start_ok = _FakeProcess(0, b"Started\n")
+            now_running = _FakeProcess(0, b"Daemon status: running\nInstance name: win-cli\n")
+            with patch(
+                "asyncio.create_subprocess_exec",
+                new=AsyncMock(side_effect=[not_reg, start_ok, now_running]),
+            ) as mock_exec:
+                res_started = await ensure_remote_control_started(agy_settings)
+            self.assertIsNotNone(res_started)
+            self.assertTrue(res_started.running)
+            self.assertEqual(mock_exec.await_count, 3)
+            start_args = mock_exec.call_args_list[1].args
+            self.assertEqual(
+                start_args[1:],
+                ("remote-control", "start", "--name", "win-cli", "--session"),
+            )
 
 
 if __name__ == "__main__":

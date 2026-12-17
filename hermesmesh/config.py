@@ -24,6 +24,17 @@ def _parse_optional_int(raw: str | None, name: str) -> int | None:
         raise ValueError(f"Змінна {name} має бути цілим числом, отримано: {raw!r}") from exc
 
 
+def _parse_bool(raw: str | None, default: bool) -> bool:
+    if raw is None or not raw.strip():
+        return default
+    val = raw.strip().lower()
+    if val in {"1", "true", "yes", "on"}:
+        return True
+    if val in {"0", "false", "no", "off"}:
+        return False
+    raise ValueError(f"Очікується булеве значення (true/false), отримано: {raw!r}")
+
+
 def parse_duration_seconds(raw: str) -> float:
     """Parse Go-style duration strings like '15m', '60s', '1h30m' into seconds."""
     text = raw.strip().lower()
@@ -68,6 +79,8 @@ class Settings:
     DATA_DIR: Path
     ALLOWED_ROOTS: tuple[Path, ...]
     ALLOWED_FILE_ROOTS: tuple[Path, ...] = ()
+    AGENT_BACKEND: str = "agy"
+    AUTO_START_REMOTE_CONTROL: bool = True
     REMOTE_CONTROL_INSTANCE_ID: str = ""
     REMOTE_CONTROL_NAME: str = ""
 
@@ -136,6 +149,8 @@ def load_settings(env_path: Path | None = None) -> Settings:
     if topics_root not in resolved_file_roots:
         resolved_file_roots.append(topics_root)
 
+    agent_backend = os.getenv("AGENT_BACKEND", "").strip().lower() or "agy"
+    auto_start_rc = _parse_bool(os.getenv("AUTO_START_REMOTE_CONTROL"), True)
     remote_instance_id = os.getenv("REMOTE_CONTROL_INSTANCE_ID", "").strip()
     remote_name = os.getenv("REMOTE_CONTROL_NAME", "").strip()
 
@@ -151,6 +166,8 @@ def load_settings(env_path: Path | None = None) -> Settings:
         DATA_DIR=data_dir,
         ALLOWED_ROOTS=tuple(resolved_roots),
         ALLOWED_FILE_ROOTS=tuple(resolved_file_roots),
+        AGENT_BACKEND=agent_backend,
+        AUTO_START_REMOTE_CONTROL=auto_start_rc,
         REMOTE_CONTROL_INSTANCE_ID=remote_instance_id,
         REMOTE_CONTROL_NAME=remote_name,
     )

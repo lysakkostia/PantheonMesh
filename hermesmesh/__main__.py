@@ -11,6 +11,7 @@ from aiogram.types import BotCommand, BotCommandScopeAllGroupChats, BotCommandSc
 
 from hermesmesh.config import load_settings
 from hermesmesh.handlers import create_router
+from hermesmesh.remote_control import ensure_remote_control_started
 from hermesmesh.security import AccessControlMiddleware
 from hermesmesh.storage import init_db
 
@@ -51,6 +52,19 @@ async def _run() -> int:
         )
 
     await init_db(settings)
+
+    if settings.AGENT_BACKEND == "agy" and settings.AUTO_START_REMOTE_CONTROL:
+        try:
+            rc_status = await ensure_remote_control_started(settings)
+            if rc_status is not None:
+                rc_state = "активний" if rc_status.running else "не активний"
+                logger.info(
+                    "Remote Control (%s): %s",
+                    rc_status.instance_name or settings.REMOTE_CONTROL_NAME or "cli",
+                    rc_state,
+                )
+        except Exception as exc:
+            logger.warning("Помилка автозапуску agy remote-control: %s", exc)
 
     bot = Bot(token=settings.BOT_TOKEN)
     dp = Dispatcher()

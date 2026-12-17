@@ -158,6 +158,7 @@ HermesMesh runs as a local long-polling Telegram bot daemon on the host workstat
   2. `build_remote_url(conversation_id, instance_id)` shall build `https://antigravity.google.com/r/<instance_id>?p=c%2F<conversation_id>` when both are set, falling back to `https://antigravity.google.com`.
   3. `/web` shall report the topic's `conversation_id`, live `agy remote-control status` (daemon registration/running state & instance name), single-writer sequential turn guidance, and an inline URL button `🌐 Відкрити в Web`.
   4. Successful `handle_prompt` replies (and `/status` when `conversation_id` is non-empty) shall attach the `🌐 Відкрити в Web` inline URL button for 1-tap handoff to Antigravity Remote Control.
+  5. At bot startup, when `AGENT_BACKEND == "agy"` and `AUTO_START_REMOTE_CONTROL` is true, HermesMesh shall check `agy remote-control status` and, if not running, invoke `agy remote-control start --name <REMOTE_CONTROL_NAME> --session` (idempotently, without blocking startup on errors, and skipped for non-Antigravity backends).
 
 #### REQ-FR-12: Outbound Whitelisted File & Photo Delivery Bridge
 * **Description**: The system shall allow locating and sending photos and documents from whitelisted user/workspace directories to Telegram via direct `/send` commands or structured directives in `agy` responses.

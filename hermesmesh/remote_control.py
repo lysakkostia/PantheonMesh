@@ -1,9 +1,13 @@
-"""Antigravity Remote Control status inspection and Web UI handoff URL helpers."""
+"""Antigravity Remote Control status inspection, auto-start, and Web UI handoff URL helpers."""
 
 from __future__ import annotations
 
 import asyncio
+import logging
+import re
+import socket
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import quote
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -11,6 +15,8 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from hermesmesh.config import Settings
 
 REMOTE_BASE_URL = "https://antigravity.google.com"
+_PAREN_SUFFIX_RE = re.compile(r"\s*\(.*\)\s*$")
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -40,18 +46,16 @@ def build_web_button_markup(conversation_id: str | None, instance_id: str = "") 
     )
 
 
-async def get_remote_control_status(settings: Settings) -> RemoteControlStatus:
-    """Run `agy remote-control status` and parse daemon state and instance name."""
+async def _run_rc_command(agy_path: Path, *subargs: str, timeout: float = 15.0) -> tuple[int | None, str]:
     proc = await asyncio.create_subprocess_exec(
-        str(settings.AGY_PATH),
-        "remote-control",
-        "status",
+        str(agy_path),
+        *subargs,
         stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
     try:
-        stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=15.0)
+        stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)
     except asyncio.TimeoutError:
         if proc.returncode is None:
             try:
@@ -59,14 +63,18 @@ async def get_remote_control_status(settings: Settings) -> RemoteControlStatus:
             except ProcessLookupError:
                 pass
             await proc.wait()
-        return RemoteControlStatus(
-            registered=False,
-            running=False,
-            instance_name="",
-            raw_output="Таймаут перевірки `agy remote-control status`.",
-        )
+        return None, f"Таймаут виконання `agy {' '.join(subargs)}`."
 
     output = (stdout_b.decode("utf-8", errors="replace") + "\n" + stderr_b.decode("utf-8", errors="replace")).strip()
+    return proc.returncode, output
+
+
+async def get_remote_control_status(settings: Settings) -> RemoteControlStatus:
+    """Run `agy remote-control status` and parse daemon state and instance name."""
+    rc_code, output = await _run_rc_command(settings.AGY_PATH, "remote-control", "status", timeout=15.0)
+    if rc_code is None:
+        return RemoteControlStatus(registered=False, running=False, instance_name="", raw_output=output)
+
     status_val = ""
     instance_val = ""
     for line in output.splitlines():
@@ -80,6 +88,8 @@ async def get_remote_control_status(settings: Settings) -> RemoteControlStatus:
     running = "running" in status_val.lower() or "connected" in status_val.lower()
     if instance_val.lower().startswith("not assigned"):
         instance_val = ""
+    else:
+        instance_val = _PAREN_SUFFIX_RE.sub("", instance_val).strip()
 
     return RemoteControlStatus(
         registered=registered,
@@ -87,3 +97,30 @@ async def get_remote_control_status(settings: Settings) -> RemoteControlStatus:
         instance_name=instance_val,
         raw_output=output,
     )
+
+
+async def ensure_remote_control_started(settings: Settings) -> RemoteControlStatus | None:
+    """Start `agy remote-control` in session mode if enabled and using the `agy` backend."""
+    if settings.AGENT_BACKEND.strip().lower() != "agy" or not settings.AUTO_START_REMOTE_CONTROL:
+        return None
+    if not settings.AGY_PATH.exists():
+        return None
+
+    status = await get_remote_control_status(settings)
+    if status.running:
+        return status
+
+    name = settings.REMOTE_CONTROL_NAME.strip() or f"{socket.gethostname()}-cli"
+    rc_code, output = await _run_rc_command(
+        settings.AGY_PATH,
+        "remote-control",
+        "start",
+        "--name",
+        name,
+        "--session",
+        timeout=20.0,
+    )
+    if rc_code != 0:
+        logger.warning("Не вдалося запустити agy remote-control (код %s): %s", rc_code, output)
+
+    return await get_remote_control_status(settings)

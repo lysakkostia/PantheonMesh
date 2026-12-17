@@ -46,6 +46,8 @@ class TestConfig(unittest.TestCase):
             self.assertIn(expected_topics, settings.ALLOWED_FILE_ROOTS)
             self.assertEqual(settings.REMOTE_CONTROL_INSTANCE_ID, "")
             self.assertEqual(settings.REMOTE_CONTROL_NAME, "")
+            self.assertEqual(settings.AGENT_BACKEND, "agy")
+            self.assertTrue(settings.AUTO_START_REMOTE_CONTROL)
 
             custom_dir = (tmp_path / "custom_files").resolve()
             with patch.dict(
@@ -54,6 +56,8 @@ class TestConfig(unittest.TestCase):
                     "USERPROFILE": str(tmp_path),
                     "DATA_DIR": str(tmp_path / "state"),
                     "ALLOWED_FILE_ROOTS": str(custom_dir),
+                    "AGENT_BACKEND": "claude",
+                    "AUTO_START_REMOTE_CONTROL": "false",
                     "REMOTE_CONTROL_INSTANCE_ID": "inst-99",
                     "REMOTE_CONTROL_NAME": "win-cli",
                 },
@@ -61,6 +65,8 @@ class TestConfig(unittest.TestCase):
             ):
                 custom_settings = load_settings(env_path=env_file)
             self.assertEqual(custom_settings.ALLOWED_FILE_ROOTS, (custom_dir, expected_topics))
+            self.assertEqual(custom_settings.AGENT_BACKEND, "claude")
+            self.assertFalse(custom_settings.AUTO_START_REMOTE_CONTROL)
             self.assertEqual(custom_settings.REMOTE_CONTROL_INSTANCE_ID, "inst-99")
             self.assertEqual(custom_settings.REMOTE_CONTROL_NAME, "win-cli")
 
