@@ -1,0 +1,54 @@
+"""Unit tests for hermesmesh.config."""
+
+from __future__ import annotations
+
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from hermesmesh.config import load_settings, parse_duration_seconds
+
+
+class TestConfig(unittest.TestCase):
+    """Verify duration parsing and Settings loading without requiring .env."""
+
+    def test_parse_duration_seconds(self) -> None:
+        self.assertEqual(parse_duration_seconds("15m"), 900.0)
+        self.assertEqual(parse_duration_seconds("60s"), 60.0)
+        self.assertEqual(parse_duration_seconds("1h30m"), 5400.0)
+        self.assertEqual(parse_duration_seconds("500ms"), 0.5)
+        self.assertEqual(parse_duration_seconds("45"), 45.0)
+        self.assertEqual(parse_duration_seconds("invalid"), 900.0)
+        self.assertEqual(parse_duration_seconds(""), 900.0)
+
+    def test_load_settings_defaults_and_allowed_roots(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            env_file = tmp_path / "nonexistent.env"
+            with patch.dict(
+                os.environ,
+                {"USERPROFILE": str(tmp_path), "DATA_DIR": str(tmp_path / "state")},
+                clear=True,
+            ):
+                settings = load_settings(env_path=env_file)
+
+            self.assertEqual(settings.BOT_TOKEN, "")
+            self.assertIsNone(settings.OWNER_USER_ID)
+            self.assertIsNone(settings.ALLOWED_CHAT_ID)
+            self.assertEqual(settings.DEFAULT_MODEL, "gemini-4-hydrogen-medium")
+            self.assertEqual(settings.MAX_PARALLEL, 2)
+            expected_topics = (tmp_path / "state" / "topics").resolve()
+            self.assertIn(expected_topics, settings.ALLOWED_ROOTS)
+
+    def test_load_settings_invalid_int_raises(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file = Path(tmp) / "missing.env"
+            with patch.dict(os.environ, {"OWNER_USER_ID": "not_an_int"}, clear=True):
+                with self.assertRaises(ValueError):
+                    load_settings(env_path=env_file)
+
+
+if __name__ == "__main__":
+    unittest.main()

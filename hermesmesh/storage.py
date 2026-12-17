@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import closing
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -59,7 +60,7 @@ def _row_to_topic(row: sqlite3.Row) -> TopicState:
 def _init_db_sync(settings: Settings) -> None:
     settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
     settings.topics_dir.mkdir(parents=True, exist_ok=True)
-    with _connect(settings.db_path) as conn:
+    with closing(_connect(settings.db_path)) as conn, conn:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS topics (
@@ -79,7 +80,7 @@ def _init_db_sync(settings: Settings) -> None:
 
 
 def _get_topic_sync(settings: Settings, chat_id: int, thread_id: int, title: str | None) -> TopicState:
-    with _connect(settings.db_path) as conn:
+    with closing(_connect(settings.db_path)) as conn, conn:
         row = conn.execute(
             "SELECT * FROM topics WHERE chat_id = ? AND thread_id = ?",
             (chat_id, thread_id),
@@ -144,7 +145,7 @@ def _update_topic_sync(settings: Settings, chat_id: int, thread_id: int, **field
     values.extend([chat_id, thread_id])
 
     query = f"UPDATE topics SET {', '.join(assignments)} WHERE chat_id = ? AND thread_id = ?"
-    with _connect(settings.db_path) as conn:
+    with closing(_connect(settings.db_path)) as conn, conn:
         conn.execute(query, values)
         conn.commit()
         row = conn.execute(
@@ -155,7 +156,7 @@ def _update_topic_sync(settings: Settings, chat_id: int, thread_id: int, **field
 
 
 def _list_topics_sync(settings: Settings, chat_id: int) -> list[TopicState]:
-    with _connect(settings.db_path) as conn:
+    with closing(_connect(settings.db_path)) as conn:
         rows = conn.execute(
             "SELECT * FROM topics WHERE chat_id = ? ORDER BY updated_at DESC",
             (chat_id,),

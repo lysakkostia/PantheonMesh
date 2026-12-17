@@ -1,0 +1,63 @@
+"""Unit tests for hermesmesh.storage."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from hermesmesh.config import Settings
+from hermesmesh.storage import get_topic, init_db, list_topics, normalize_thread_id, update_topic
+
+
+def _make_settings(data_dir: Path) -> Settings:
+    return Settings(
+        BOT_TOKEN="",
+        OWNER_USER_ID=123,
+        ALLOWED_CHAT_ID=-100999,
+        AGY_PATH=Path("agy.exe"),
+        DEFAULT_MODEL="gemini-4-hydrogen-medium",
+        DEFAULT_MODE="",
+        AGY_TIMEOUT="15m",
+        MAX_PARALLEL=2,
+        DATA_DIR=data_dir,
+        ALLOWED_ROOTS=((data_dir / "topics").resolve(),),
+    )
+
+
+class TestStorage(unittest.IsolatedAsyncioTestCase):
+    """Verify SQLite topic persistence and directory provisioning."""
+
+    async def test_get_update_and_list_topics(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            settings = _make_settings(Path(tmp))
+            await init_db(settings)
+
+            self.assertEqual(normalize_thread_id(None), 0)
+            self.assertEqual(normalize_thread_id(42), 42)
+
+            topic = await get_topic(settings, -100999, None, title="General")
+            self.assertEqual(topic.thread_id, 0)
+            self.assertEqual(topic.model, "gemini-4-hydrogen-medium")
+            self.assertTrue(Path(topic.project_path).is_dir())
+
+            updated = await update_topic(
+                settings,
+                -100999,
+                None,
+                model="claude-opus-5-5-medium",
+                conversation_id="conv-123",
+            )
+            self.assertEqual(updated.model, "claude-opus-5-5-medium")
+            self.assertEqual(updated.conversation_id, "conv-123")
+
+            await get_topic(settings, -100999, 77, title="Code")
+            topics = await list_topics(settings, -100999)
+            self.assertEqual(len(topics), 2)
+
+            with self.assertRaises(ValueError):
+                await update_topic(settings, -100999, None, unknown_col="bad")
+
+
+if __name__ == "__main__":
+    unittest.main()

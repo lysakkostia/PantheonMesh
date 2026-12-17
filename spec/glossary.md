@@ -1,0 +1,24 @@
+# Domain Glossary & Ubiquitous Language
+
+**Document Identifier:** `GLOSS-HERMESMESH-2026-V1`  
+**Associated SRS:** [`spec/srs.md`](srs.md)  
+**Date:** 2026-12-17
+
+---
+
+To eliminate ambiguity between Telegram Bot API concepts, Antigravity CLI (`agy`) internals, and Python implementation modules, all specifications, code, and tests adhere to the following **Ubiquitous Language**:
+
+| Term | Category | Definition |
+|---|---|---|
+| **`TopicState`** | Entity (`storage.py`) | Persisted SQLite record in `topics` storing `(chat_id, thread_id)`, `title`, `project_path`, `model`, `mode`, `conversation_id`, and `updated_at`. |
+| **`ThreadId`** | Identifier | Telegram `message_thread_id` identifying a forum topic in a supergroup. `None` (General topic or private chat) is normalized to `0`. |
+| **`OwnerUser`** | Security Principal | The single Telegram numeric `user_id` (`OWNER_USER_ID`) authorized to control the bot once setup mode completes. |
+| **`AllowedChat`** | Security Boundary | Optional Telegram supergroup `chat_id` (`ALLOWED_CHAT_ID`, e.g., `-100...`). When set, only this supergroup and the `OwnerUser` private chat are accepted. |
+| **`AllowedRoots`** | Security Boundary | Tuple of resolved absolute directories (`ALLOWED_ROOTS` + `DATA_DIR/topics`) inside which `/project` bindings must reside. |
+| **`SetupMode`** | Lifecycle State | Initial restricted state when `OWNER_USER_ID` is unset: only `/id` is processed so the owner can discover `user_id` and `chat_id`. |
+| **`AgyResult`** | Value Object (`agy_runner.py`) | Immutable result of a single `agy -p` execution containing `ok`, `text`, `conversation_id`, `duration`, `tokens`, and `raw_error`. |
+| **`ConversationId`** | Session Token | UUID returned by `agy -p --output-format json` and passed back via `--conversation` to preserve multi-turn agent context. |
+| **`ExecutionMode`** | CLI Flag | Optional `agy --mode` preset (`plan`, `accept-edits`, `auto`, or empty string for CLI default). |
+| **`RemoteControlInstance`** | Planned Integration | An always-on Antigravity CLI daemon (`agy remote-control start`) visible on `antigravity.google.com`, sharing the local CLI conversation history with HermesMesh. |
+| **`WorkerNode`** | Planned Integration | A distinct host machine (`win`, `mac`) running a local agent/worker with OS-specific directory mappings and task locking. |
+| **`SDDGate`** | Verification Policy | Automated 4-stage audit executed by `scripts/gate_verify.py` (unit tests, code convention lint, doc audit, RTM audit). |

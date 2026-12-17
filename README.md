@@ -17,7 +17,7 @@ C:\Python314\python.exe -m venv .venv
 1. У `@BotFather` виконайте `/newbot`, задайте назву та username і скопіюйте токен.
 2. Там же виконайте `/setprivacy` → виберіть вашого бота → **Disable** (щоб бот бачив повідомлення в темах без `@згадки`).
 3. Додайте бота у вашу супергрупу з темами і надайте йому права **адміністратора**.
-4. Створіть `.env` із шаблону та впишіть `BOT_TOKEN` (поле `OWNER_USER_ID` поки залиште порожнім):
+4. Створіть `.env` із шаблону та впиши `BOT_TOKEN` (поле `OWNER_USER_ID` поки залиште порожнім):
    ```powershell
    copy .env.example .env
    ```
@@ -36,3 +36,19 @@ C:\Python314\python.exe -m venv .venv
 - `/project <шлях>` — прив'язати тему до директорії всередині `ALLOWED_ROOTS`
 - `/new` — скинути поточну сесію (`conversation_id`) і почати нову
 - `/help` — список команд
+
+## SDD Документація та контроль якості (Gate)
+Проєкт ведеться за методологією **Specification-Driven Development (SDD)**:
+- [GEMINI.md](GEMINI.md) — правила для агентів та розробників
+- [spec/srs.md](spec/srs.md) — специфікація вимог (`SRS-HERMESMESH-2026-V1`, MVP + Roadmap)
+- [spec/glossary.md](spec/glossary.md) — словник доменних термінів
+- [spec/traceability_matrix.md](spec/traceability_matrix.md) — двостороння матриця трасування вимог (RTM)
+- [docs/CODING_CONVENTION.md](docs/CODING_CONVENTION.md) — стандарти Python-коду та безпеки
+- [docs/architecture.md](docs/architecture.md) — архітектура системи, схема БД та модель паралелізму
+- [logs/spec_gate_decision.md](logs/spec_gate_decision.md) — рішення SDD Gate (`SPEC-GATE-01`)
+
+Перевірка тестів та SDD Gate:
+```powershell
+.venv\Scripts\python.exe -m unittest discover -s tests -v
+.venv\Scripts\python.exe scripts/gate_verify.py
+```

@@ -69,6 +69,7 @@ async def _run() -> int:
 
 
 def main() -> None:
+    """Run the HermesMesh Telegram bot CLI entry point."""
     try:
         exit_code = asyncio.run(_run())
     except KeyboardInterrupt:
