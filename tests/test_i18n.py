@@ -153,7 +153,7 @@ class TestI18nCatalog(unittest.TestCase):
         en_cmds = get_bot_commands("en")
         self.assertEqual([c.command for c in uk_cmds], list(COMMAND_ORDER))
         self.assertEqual([c.command for c in en_cmds], list(COMMAND_ORDER))
-        self.assertEqual(len(uk_cmds), 17)
+        self.assertEqual(len(uk_cmds), len(COMMAND_ORDER))
         for uk_c, en_c in zip(uk_cmds, en_cmds, strict=True):
             self.assertNotEqual(uk_c.description, en_c.description)
 

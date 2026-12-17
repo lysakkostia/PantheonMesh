@@ -34,6 +34,8 @@
 - `/model [id]` — інтерактивний вибір або перемикання моделі (Gemini / Claude / Orchestrator) для конкретної теми.
 - `/mode <plan|accept-edits|auto|default>` — режим виконання `agy`.
 - `/project <шлях>` — прив'язати тему до проєкту всередині `ALLOWED_ROOTS` (скидає стару сесію).
+- `/topic [create|rename|close|reopen|preset|files|attach|detach|clear-files]` — програмно створювати, перейменовувати, закривати чи відкривати теми супергрупи, застосовувати пресети правил (`default`, `code`, `plan`, `quick`, `notes`, `life`) та прикріплювати `context_files` (наприклад, `Ration.md`, `shopping.md`), які автоматично підставляються в промпти.
+- `/mute` / `/unmute` — перемкнути тихий режим нотаток (`bot_enabled = False`): у заглушеній темі бот ігнорує всі повідомлення та кнопки, доки ви не надішлете `/unmute`.
 - `/send <шлях|назва>` — миттєво надіслати файл або фото з дозволених папок (`ALLOWED_FILE_ROOTS`, за замовчуванням Desktop, Downloads і папка теми) без витрати токенів.
 - `/ls [фільтр]` — список останніх файлів із дозволених папок і 2-колонкові кнопки для швидкого надсилання в Telegram без виклику LLM.
 - `/git_status` — миттєво показати `git status -sb` у прив'язаній папці проєкту.
@@ -92,3 +94,20 @@
    .venv\Scripts\python.exe -m pantheonmesh.local_hooks diff . --stat
    .venv\Scripts\python.exe -m pantheonmesh.local_hooks list .\shopping.md add "Молоко"
    ```
+
+---
+
+## 6. Програмні теми, пресети та тихий режим нотаток (`REQ-FR-17`)
+
+Створювати та налаштовувати теми супергрупи можна як із Telegram (`/topic`), так і з локального термінала ПК:
+
+```powershell
+.venv\Scripts\python.exe -m pantheonmesh.topic_profiles presets
+.venv\Scripts\python.exe -m pantheonmesh.topic_profiles create "Раціон" --preset life --project S:\programiren\Life
+.venv\Scripts\python.exe -m pantheonmesh.topic_profiles create "Нотатки" --silent
+.venv\Scripts\python.exe -m pantheonmesh.topic_profiles rename 123 "Харчування"
+.venv\Scripts\python.exe -m pantheonmesh.topic_profiles mute 123
+.venv\Scripts\python.exe -m pantheonmesh.topic_profiles unmute 123
+```
+
+Вбудовані пресети: `default` (`auto`), `code` (`sticky`, `accept-edits`), `plan` (`sticky`, `plan`), `quick`/`btw` (`ephemeral`), `notes`/`silent` (`bot_enabled=False`) та `life`/`ration` (`auto` + `Ration.md`, `shopping.md`).

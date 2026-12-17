@@ -20,6 +20,9 @@ COMMAND_ORDER: tuple[str, ...] = (
     "model",
     "mode",
     "project",
+    "topic",
+    "mute",
+    "unmute",
     "send",
     "ls",
     "git_status",
@@ -41,6 +44,9 @@ CATALOG: dict[str, dict[str, str]] = {
         "cmd_desc.model": "Обрати модель для теми",
         "cmd_desc.mode": "Режим agy (plan|accept-edits|auto|default)",
         "cmd_desc.project": "Прив'язати папку проєкту",
+        "cmd_desc.topic": "Створити/налаштувати тему і файли контексту",
+        "cmd_desc.mute": "Вимкнути бота в поточній темі (нотатки)",
+        "cmd_desc.unmute": "Увімкнути бота в поточній темі",
         "cmd_desc.send": "Надіслати файл або фото з ПК",
         "cmd_desc.ls": "Останні файли з кнопками відправки",
         "cmd_desc.git_status": "Стан git у папці проєкту",
@@ -71,6 +77,9 @@ CATALOG: dict[str, dict[str, str]] = {
             "/model [id] — вибрати модель для цієї теми\n"
             "/mode <plan|accept-edits|auto|default> — режим виконання agy\n"
             "/project <шлях> — прив'язати тему до папки проєкту\n"
+            "/topic [create|rename|close|reopen|preset|files|attach|detach] — керувати темою і правилами\n"
+            "/mute — вимкнути бота у цій темі (тихий режим нотаток)\n"
+            "/unmute — знову увімкнути бота у цій темі\n"
             "/send <шлях|назва> — надіслати файл або фото з дозволених папок\n"
             "/ls [фільтр] — останні файли в дозволених папках із кнопками відправки\n"
             "/git_status — стан git у прив'язаній папці проєкту\n"
@@ -97,6 +106,8 @@ CATALOG: dict[str, dict[str, str]] = {
         "status.state": "Стан: {state}",
         "status.last_tokens": "Останній запит: {tokens} tok",
         "status.plan": "План: {plan_state} ({plan_id})",
+        "status.bot_muted": "Бот у темі: вимкнено (тихий режим, /unmute щоб увімкнути)",
+        "status.context_files": "Файли контексту: {files}",
         "status.busy": "виконується задача",
         "status.idle": "вільна",
         "status.new_session": "нова",
@@ -276,6 +287,72 @@ CATALOG: dict[str, dict[str, str]] = {
         "notify.cli_topic_created": 'Створено тему "{name}" (NOTIFY_THREAD_ID={thread_id}).\n',
         "notify.cli_error": "Помилка: {exc}\n",
         "prompt.language_hint": "\n\n[Мова відповіді за замовчуванням: українська, якщо користувач не попросив інше.]",
+        "topic.overview": (
+            "Профіль теми «{title}» (thread_id={thread_id})\n"
+            "• Бот: {bot_state}\n"
+            "• Контекст: {policy} | Режим: {mode}\n"
+            "• Файли контексту: {files}\n\n"
+            "Команди:\n"
+            "/topic create <назва> [preset] [--silent] [--project <шлях>] [--context <файл>]\n"
+            "/topic rename <нова_назва> | /topic close | /topic reopen\n"
+            "/topic preset <preset> | /topic files | /topic attach <файл> | /topic detach <файл> | /topic clear-files\n"
+            "Пресети: {presets}"
+        ),
+        "topic.bot_active": "активний",
+        "topic.bot_muted": "вимкнено (тихий режим)",
+        "topic.files_none": "немає",
+        "topic.create_usage": (
+            "Використання: /topic create <назва> [preset] [--silent] [--project <шлях>] [--context <файл>]\n"
+            "Пресети: {presets}"
+        ),
+        "topic.invalid_preset": "❌ Невідомий пресет «{preset}». Доступні: {presets}",
+        "topic.invalid_args": "❌ Некоректні аргументи команди /topic: {detail}",
+        "topic.api_error": "❌ Помилка Telegram API: {detail}",
+        "topic.created": (
+            "✅ Створено тему «{title}» (thread_id={thread_id})\n"
+            "• Профіль: {preset} | Контекст: {policy} | Режим: {mode}\n"
+            "• Бот: {bot_state}\n"
+            "• Папка: {project_path}\n"
+            "• Файли контексту: {files}"
+        ),
+        "topic.general_forbidden": "❌ Цю дію не можна виконати для General (thread_id=0).",
+        "topic.rename_usage": "Використання: /topic rename <нова_назва>",
+        "topic.renamed": "✅ Тему перейменовано на «{title}».",
+        "topic.closed": "🔒 Тему закрито.",
+        "topic.reopened": "🔓 Тему знову відкрито.",
+        "topic.preset_usage": "Використання: /topic preset <назва>\nДоступні пресети: {presets}",
+        "topic.preset_applied": (
+            "✅ Застосовано пресет «{preset}»:\n"
+            "• Контекст: {policy} | Режим: {mode} | Бот: {bot_state}\n"
+            "• Файли контексту: {files}"
+        ),
+        "topic.files_empty": "📄 До цієї теми ще не прикріплено файлів контексту.\nДодати: /topic attach <шлях>",
+        "topic.files_header": "📄 Прикріплені файли контексту:\n{listing}",
+        "topic.file_present": "існує",
+        "topic.file_missing": "ще не створено",
+        "topic.attach_usage": "Використання: /topic attach <шлях_до_файлу>",
+        "topic.file_attached": "✅ Прикріплено файл контексту: {entry}\nУсього файлів: {count}",
+        "topic.detach_usage": "Використання: /topic detach <шлях_до_файлу>",
+        "topic.file_not_attached": "Файл «{entry}» не прикріплений до цієї теми.",
+        "topic.file_detached": "🗑️ Відкріплено файл контексту: {entry}",
+        "topic.files_cleared": "🧹 Список файлів контексту теми очищено.",
+        "topic.context_file_empty": "Порожній шлях до файлу контексту.",
+        "topic.context_file_invalid": "Некоректний шлях до файлу контексту: {exc}",
+        "topic.context_file_outside": "Доступ заборонено: файл контексту поза дозволеними папками ({entry}).",
+        "topic.context_file_is_dir": "Очікується файл, але вказано папку: {entry}.",
+        "topic.context_block_header": "\n\n[Прикріплені файли правил/контексту теми PantheonMesh:\n{body}\n]",
+        "topic.context_truncated": "\n… (обрізано)",
+        "topic.unknown_subcommand": (
+            "Невідома підкоманда /topic «{sub}».\n"
+            "Доступні: create, rename, close, reopen, preset, files, attach, detach, clear-files"
+        ),
+        "mute.enabled": "🔇 Бота вимкнено в цій темі (тихий режим нотаток). Щоб увімкнути знову, надішліть /unmute.",
+        "unmute.enabled": "🔊 Бота знову увімкнено в цій темі.",
+        "topic_cli.missing_env": "Для операцій Telegram API потрібні BOT_TOKEN та ALLOWED_CHAT_ID у .env.",
+        "topic_cli.http_error": "Помилка запиту до Telegram API ({method}): {err_type}",
+        "topic_cli.api_error": "Telegram API відхилив {method}: {desc}",
+        "topic_cli.no_thread": "Telegram API не повернув message_thread_id для створеної теми.",
+        "topic_cli.unknown_err": "невідома помилка",
     },
     "en": {
         "cmd_desc.id": "Show user_id, chat_id, and thread_id",
@@ -283,6 +360,9 @@ CATALOG: dict[str, dict[str, str]] = {
         "cmd_desc.model": "Select model for this topic",
         "cmd_desc.mode": "Set agy mode (plan|accept-edits|auto|default)",
         "cmd_desc.project": "Bind topic to a project folder",
+        "cmd_desc.topic": "Create/manage forum topics and context files",
+        "cmd_desc.mute": "Mute bot in this topic (silent notes mode)",
+        "cmd_desc.unmute": "Re-enable bot in this topic",
         "cmd_desc.send": "Send a file or photo from PC",
         "cmd_desc.ls": "List recent files with send buttons",
         "cmd_desc.git_status": "Show git status in project folder",
@@ -313,6 +393,9 @@ CATALOG: dict[str, dict[str, str]] = {
             "/model [id] — select a model for this topic\n"
             "/mode <plan|accept-edits|auto|default> — set agy execution mode\n"
             "/project <path> — bind topic to a project folder\n"
+            "/topic [create|rename|close|reopen|preset|files|attach|detach] — manage topic & rules\n"
+            "/mute — mute bot in this topic (silent notes-only mode)\n"
+            "/unmute — re-enable bot in this topic\n"
             "/send <path|name> — send a file or photo from allowed directories\n"
             "/ls [filter] — recent files in allowed folders with quick-send buttons\n"
             "/git_status — git status in the bound project folder\n"
@@ -339,6 +422,8 @@ CATALOG: dict[str, dict[str, str]] = {
         "status.state": "State: {state}",
         "status.last_tokens": "Last turn: {tokens} tok",
         "status.plan": "Plan: {plan_state} ({plan_id})",
+        "status.bot_muted": "Topic bot: muted (silent mode, send /unmute to re-enable)",
+        "status.context_files": "Context files: {files}",
         "status.busy": "task running",
         "status.idle": "idle",
         "status.new_session": "new",
@@ -518,6 +603,72 @@ CATALOG: dict[str, dict[str, str]] = {
         "notify.cli_topic_created": 'Created topic "{name}" (NOTIFY_THREAD_ID={thread_id}).\n',
         "notify.cli_error": "Error: {exc}\n",
         "prompt.language_hint": "\n\n[Default response language: English, unless the user requests another language.]",
+        "topic.overview": (
+            "Topic profile «{title}» (thread_id={thread_id})\n"
+            "• Bot: {bot_state}\n"
+            "• Context: {policy} | Mode: {mode}\n"
+            "• Context files: {files}\n\n"
+            "Commands:\n"
+            "/topic create <name> [preset] [--silent] [--project <path>] [--context <file>]\n"
+            "/topic rename <new_name> | /topic close | /topic reopen\n"
+            "/topic preset <preset> | /topic files | /topic attach <file> | /topic detach <file> | /topic clear-files\n"
+            "Presets: {presets}"
+        ),
+        "topic.bot_active": "active",
+        "topic.bot_muted": "muted (silent mode)",
+        "topic.files_none": "none",
+        "topic.create_usage": (
+            "Usage: /topic create <name> [preset] [--silent] [--project <path>] [--context <file>]\n"
+            "Presets: {presets}"
+        ),
+        "topic.invalid_preset": "❌ Unknown preset «{preset}». Available: {presets}",
+        "topic.invalid_args": "❌ Invalid /topic arguments: {detail}",
+        "topic.api_error": "❌ Telegram API error: {detail}",
+        "topic.created": (
+            "✅ Created topic «{title}» (thread_id={thread_id})\n"
+            "• Preset: {preset} | Context: {policy} | Mode: {mode}\n"
+            "• Bot: {bot_state}\n"
+            "• Folder: {project_path}\n"
+            "• Context files: {files}"
+        ),
+        "topic.general_forbidden": "❌ This action cannot be performed on General (thread_id=0).",
+        "topic.rename_usage": "Usage: /topic rename <new_name>",
+        "topic.renamed": "✅ Topic renamed to «{title}».",
+        "topic.closed": "🔒 Topic closed.",
+        "topic.reopened": "🔓 Topic reopened.",
+        "topic.preset_usage": "Usage: /topic preset <name>\nAvailable presets: {presets}",
+        "topic.preset_applied": (
+            "✅ Applied preset «{preset}»:\n"
+            "• Context: {policy} | Mode: {mode} | Bot: {bot_state}\n"
+            "• Context files: {files}"
+        ),
+        "topic.files_empty": "📄 No context files attached to this topic yet.\nAttach one: /topic attach <path>",
+        "topic.files_header": "📄 Attached context files:\n{listing}",
+        "topic.file_present": "exists",
+        "topic.file_missing": "not created yet",
+        "topic.attach_usage": "Usage: /topic attach <file_path>",
+        "topic.file_attached": "✅ Attached context file: {entry}\nTotal files: {count}",
+        "topic.detach_usage": "Usage: /topic detach <file_path>",
+        "topic.file_not_attached": "File «{entry}» is not attached to this topic.",
+        "topic.file_detached": "🗑️ Detached context file: {entry}",
+        "topic.files_cleared": "🧹 Cleared attached context files for this topic.",
+        "topic.context_file_empty": "Empty context file path.",
+        "topic.context_file_invalid": "Invalid context file path: {exc}",
+        "topic.context_file_outside": "Access denied: context file is outside allowed folders ({entry}).",
+        "topic.context_file_is_dir": "Expected a file, but got a directory: {entry}.",
+        "topic.context_block_header": "\n\n[PantheonMesh attached topic rule/context files:\n{body}\n]",
+        "topic.context_truncated": "\n… (truncated)",
+        "topic.unknown_subcommand": (
+            "Unknown /topic subcommand «{sub}».\n"
+            "Available: create, rename, close, reopen, preset, files, attach, detach, clear-files"
+        ),
+        "mute.enabled": "🔇 Bot muted in this topic (silent notes-only mode). Send /unmute to re-enable.",
+        "unmute.enabled": "🔊 Bot re-enabled in this topic.",
+        "topic_cli.missing_env": "Telegram API operations require BOT_TOKEN and ALLOWED_CHAT_ID in .env.",
+        "topic_cli.http_error": "Telegram API request failed ({method}): {err_type}",
+        "topic_cli.api_error": "Telegram API rejected {method}: {desc}",
+        "topic_cli.no_thread": "Telegram API did not return message_thread_id for the created topic.",
+        "topic_cli.unknown_err": "unknown error",
     },
 }
 

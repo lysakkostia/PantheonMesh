@@ -10,7 +10,8 @@ To eliminate ambiguity between Telegram Bot API concepts, Antigravity CLI (`agy`
 
 | Term | Category | Definition |
 |---|---|---|
-| **`TopicState`** | Entity (`storage.py`) | Persisted SQLite record in `topics` storing `(chat_id, thread_id)`, `title`, `project_path`, `model`, `mode`, `conversation_id`, `context_policy`, `last_tokens`, `language`, and `updated_at`. |
+| **`TopicState`** | Entity (`storage.py`) | Persisted SQLite record in `topics` storing `(chat_id, thread_id)`, `title`, `project_path`, `model`, `mode`, `conversation_id`, `context_policy`, `last_tokens`, `language`, `bot_enabled`, `context_files`, and `updated_at`. |
+| **`TopicPreset`** | Profile (`topic_profiles.py`) | Named per-topic rule template (`default`, `code`, `plan`, `quick`/`btw`, `notes`/`silent`, `life`/`ration`) bundling `context_policy`, `mode`, `bot_enabled`, and default `context_files` applied during `/topic create` or `/topic preset`. |
 | **`ThreadId`** | Identifier | Telegram `message_thread_id` identifying a forum topic in a supergroup. `None` (General topic or private chat) is normalized to `0`. |
 | **`OwnerUser`** | Security Principal | The single Telegram numeric `user_id` (`OWNER_USER_ID`) authorized to control the bot once setup mode completes. |
 | **`AllowedChat`** | Security Boundary | Optional Telegram supergroup `chat_id` (`ALLOWED_CHAT_ID`, e.g., `-100...`). When set, only this supergroup and the `OwnerUser` private chat are accepted. |

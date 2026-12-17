@@ -36,6 +36,9 @@ C:\Python314\python.exe -m venv .venv
 - `/model [id]` — interactive model picker or direct model selection
 - `/mode <plan|accept-edits|auto|default>` — set `agy` execution mode
 - `/project <path>` — bind the topic to a directory inside `ALLOWED_ROOTS`
+- `/topic [create|rename|close|reopen|preset|files|attach|detach|clear-files]` — programmatically create/manage forum topics, presets (`default`, `code`, `plan`, `quick`, `notes`, `life`), and attached `context_files`
+- `/mute` — mute the bot in the current topic (silent notes-only mode, `bot_enabled = False`)
+- `/unmute` — re-enable the bot in a muted topic
 - `/send <path|name>` — find and send a file or photo from allowed directories (`ALLOWED_FILE_ROOTS`, defaulting to Desktop, Downloads, and the topic folder)
 - `/ls [filter]` — list recent files from allowed directories with 1-tap send buttons (zero LLM tokens)
 - `/git_status` — show git status in the bound project directory (zero LLM tokens)
@@ -70,4 +73,11 @@ Local context hooks and utilities (`REQ-FR-16`, reusable across any repository):
 .venv\Scripts\python.exe -m pantheonmesh.local_hooks --install-global
 .venv\Scripts\python.exe -m pantheonmesh.local_hooks --install-workspace S:\path\to\other-repo
 .venv\Scripts\python.exe -m pantheonmesh.local_hooks snapshot .
+```
+
+Programmatic forum topic provisioning CLI (`REQ-FR-17`):
+```powershell
+.venv\Scripts\python.exe -m pantheonmesh.topic_profiles presets
+.venv\Scripts\python.exe -m pantheonmesh.topic_profiles create "Food Log" --preset life --project S:\programiren\Life
+.venv\Scripts\python.exe -m pantheonmesh.topic_profiles create "Private Notes" --silent
 ```

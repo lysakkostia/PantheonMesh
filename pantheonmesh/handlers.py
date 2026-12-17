@@ -75,6 +75,7 @@ from pantheonmesh.plan_flow import (
     resolve_execute_mode,
 )
 from pantheonmesh.remote_control import build_web_button_markup, get_remote_control_status
+from pantheonmesh.security import TopicMuteMiddleware
 from pantheonmesh.storage import (
     TopicState,
     clear_pending_plan,
@@ -84,6 +85,16 @@ from pantheonmesh.storage import (
     normalize_thread_id,
     save_pending_plan,
     update_topic,
+)
+from pantheonmesh.topic_profiles import (
+    allowed_context_roots,
+    build_context_files_prompt_block,
+    format_preset_names,
+    parse_topic_create_args,
+    provision_topic_state_sync,
+    resolve_context_file_path,
+    resolve_topic_preset,
+    validate_context_file_entry,
 )
 
 VALID_MODES = frozenset({"plan", "accept-edits", "auto", "default"})
@@ -162,6 +173,9 @@ def _parse_list_command_args(raw_args: str) -> tuple[str, str, str]:
 def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = None) -> Router:
     """Build and configure the aiogram Router with access to Settings and plan hooks."""
     router = Router(name="pantheonmesh")
+    mute_mw = TopicMuteMiddleware(settings)
+    router.message.outer_middleware(mute_mw)
+    router.callback_query.outer_middleware(mute_mw)
     hooks = hook_registry or build_default_hook_registry(settings)
     recent_ls_cache: dict[tuple[int, int], list[Path]] = {}
     topic_lang_cache: dict[tuple[int, int], str] = {}
@@ -305,6 +319,13 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
         status_msg = await _reply(message, status_text)
         allowed_roots = _topic_allowed_file_roots(topic.project_path, settings)
         effective_prompt = plan_prompt
+        if topic.context_files:
+            effective_prompt += build_context_files_prompt_block(
+                topic.context_files,
+                topic.project_path,
+                allowed_context_roots(topic.project_path, settings),
+                lang=lang,
+            )
         if not effective_conv_id:
             effective_prompt += (
                 build_file_bridge_hint(allowed_roots, lang=lang)
@@ -425,6 +446,10 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
         ]
         if topic.last_tokens > 0:
             lines.append(t("status.last_tokens", lang, tokens=topic.last_tokens))
+        if not topic.bot_enabled:
+            lines.append(t("status.bot_muted", lang))
+        if topic.context_files:
+            lines.append(t("status.context_files", lang, files=", ".join(topic.context_files)))
         if pending is not None:
             plan_state = (
                 t("status.plan_approval", lang)
@@ -562,6 +587,279 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
         )
         lang = _topic_lang(topic)
         await _reply(message, t("project.updated", lang, path=candidate))
+
+    @router.message(Command("topic"))
+    async def cmd_topic(message: Message) -> None:
+        chat_id = message.chat.id
+        thread_id = message.message_thread_id
+        norm_thread = normalize_thread_id(thread_id)
+        topic = await get_topic(settings, chat_id, thread_id, title=_extract_topic_title(message))
+        lang = _topic_lang(topic)
+        presets_text = format_preset_names()
+
+        parts = (message.text or "").split(maxsplit=1)
+        if len(parts) < 2 or not parts[1].strip():
+            bot_state = t("topic.bot_active", lang) if topic.bot_enabled else t("topic.bot_muted", lang)
+            files_text = ", ".join(topic.context_files) if topic.context_files else t("topic.files_none", lang)
+            await _reply(
+                message,
+                t(
+                    "topic.overview",
+                    lang,
+                    title=topic.title or str(topic.thread_id),
+                    thread_id=topic.thread_id,
+                    bot_state=bot_state,
+                    policy=topic.context_policy,
+                    mode=topic.mode or "default",
+                    files=files_text,
+                    presets=presets_text,
+                ),
+            )
+            return
+
+        sub_parts = parts[1].strip().split(maxsplit=1)
+        sub = sub_parts[0].lower()
+        rest = sub_parts[1].strip() if len(sub_parts) > 1 else ""
+
+        if sub == "create":
+            if not rest:
+                await _reply(message, t("topic.create_usage", lang, presets=presets_text))
+                return
+            try:
+                parsed = parse_topic_create_args(rest)
+            except ValueError as exc:
+                await _reply(message, t("topic.invalid_args", lang, detail=exc))
+                return
+
+            preset_obj = None
+            if parsed.preset:
+                preset_obj = resolve_topic_preset(parsed.preset)
+                if preset_obj is None:
+                    await _reply(
+                        message,
+                        t("topic.invalid_preset", lang, preset=parsed.preset, presets=presets_text),
+                    )
+                    return
+
+            project_dir: Path | None = None
+            if parsed.project:
+                try:
+                    candidate = Path(parsed.project.strip().strip('"').strip("'")).expanduser().resolve()
+                except OSError as exc:
+                    await _reply(message, t("project.invalid_path", lang, exc=exc))
+                    return
+                if not _is_within_allowed_roots(candidate, settings.ALLOWED_ROOTS):
+                    roots_text = ", ".join(str(r) for r in settings.ALLOWED_ROOTS)
+                    await _reply(message, t("project.outside_roots", lang, roots=roots_text))
+                    return
+                if not candidate.exists() or not candidate.is_dir():
+                    await _reply(message, t("project.not_dir", lang, path=candidate))
+                    return
+                project_dir = candidate
+
+            base_dir = project_dir or settings.topics_dir
+            ctx_roots = allowed_context_roots(base_dir, settings)
+            validated_files: list[str] = []
+            for raw_file in parsed.context_files:
+                norm_entry, err = validate_context_file_entry(raw_file, base_dir, ctx_roots, lang=lang)
+                if norm_entry is None:
+                    await _reply(message, f"❌ {err}")
+                    return
+                if norm_entry not in validated_files:
+                    validated_files.append(norm_entry)
+
+            target_chat_id = settings.ALLOWED_CHAT_ID or chat_id
+            bot = message.bot
+            if bot is None:
+                await _reply(message, t("topic.api_error", lang, detail="bot unavailable"))
+                return
+            try:
+                created_forum = await bot.create_forum_topic(chat_id=target_chat_id, name=parsed.name)
+            except Exception as exc:
+                await _reply(message, t("topic.api_error", lang, detail=exc))
+                return
+
+            new_thread_id = created_forum.message_thread_id
+            new_topic = await asyncio.to_thread(
+                provision_topic_state_sync,
+                settings,
+                target_chat_id,
+                new_thread_id,
+                title=parsed.name,
+                preset=preset_obj,
+                silent=parsed.silent,
+                project_path=project_dir,
+                extra_context_files=tuple(validated_files),
+            )
+            bot_state = t("topic.bot_active", lang) if new_topic.bot_enabled else t("topic.bot_muted", lang)
+            files_text = ", ".join(new_topic.context_files) if new_topic.context_files else t("topic.files_none", lang)
+            await _reply(
+                message,
+                t(
+                    "topic.created",
+                    lang,
+                    title=new_topic.title,
+                    thread_id=new_topic.thread_id,
+                    preset=preset_obj.name if preset_obj is not None else "default",
+                    policy=new_topic.context_policy,
+                    mode=new_topic.mode or "default",
+                    bot_state=bot_state,
+                    project_path=new_topic.project_path,
+                    files=files_text,
+                ),
+            )
+            return
+
+        if sub == "rename":
+            if norm_thread == 0:
+                await _reply(message, t("topic.general_forbidden", lang))
+                return
+            new_name = rest.strip().strip('"').strip("'")
+            if not new_name:
+                await _reply(message, t("topic.rename_usage", lang))
+                return
+            bot = message.bot
+            if bot is None:
+                await _reply(message, t("topic.api_error", lang, detail="bot unavailable"))
+                return
+            try:
+                await bot.edit_forum_topic(chat_id=chat_id, message_thread_id=norm_thread, name=new_name)
+            except Exception as exc:
+                await _reply(message, t("topic.api_error", lang, detail=exc))
+                return
+            await update_topic(settings, chat_id, thread_id, title=new_name)
+            await _reply(message, t("topic.renamed", lang, title=new_name))
+            return
+
+        if sub in {"close", "reopen"}:
+            if norm_thread == 0:
+                await _reply(message, t("topic.general_forbidden", lang))
+                return
+            bot = message.bot
+            if bot is None:
+                await _reply(message, t("topic.api_error", lang, detail="bot unavailable"))
+                return
+            try:
+                if sub == "close":
+                    await bot.close_forum_topic(chat_id=chat_id, message_thread_id=norm_thread)
+                else:
+                    await bot.reopen_forum_topic(chat_id=chat_id, message_thread_id=norm_thread)
+            except Exception as exc:
+                await _reply(message, t("topic.api_error", lang, detail=exc))
+                return
+            await _reply(message, t("topic.closed" if sub == "close" else "topic.reopened", lang))
+            return
+
+        if sub == "preset":
+            if not rest:
+                await _reply(message, t("topic.preset_usage", lang, presets=presets_text))
+                return
+            preset_obj = resolve_topic_preset(rest)
+            if preset_obj is None:
+                await _reply(message, t("topic.invalid_preset", lang, preset=rest, presets=presets_text))
+                return
+            fields: dict[str, object] = {
+                "context_policy": preset_obj.context_policy,
+                "mode": preset_obj.mode,
+                "bot_enabled": preset_obj.bot_enabled,
+                "context_files": preset_obj.context_files,
+            }
+            if preset_obj.model:
+                fields["model"] = preset_obj.model
+            if preset_obj.context_policy == "ephemeral":
+                fields["conversation_id"] = ""
+                fields["last_tokens"] = 0
+            updated = await update_topic(settings, chat_id, thread_id, **fields)
+            bot_state = t("topic.bot_active", lang) if updated.bot_enabled else t("topic.bot_muted", lang)
+            files_text = ", ".join(updated.context_files) if updated.context_files else t("topic.files_none", lang)
+            await _reply(
+                message,
+                t(
+                    "topic.preset_applied",
+                    lang,
+                    preset=preset_obj.name,
+                    policy=updated.context_policy,
+                    mode=updated.mode or "default",
+                    bot_state=bot_state,
+                    files=files_text,
+                ),
+            )
+            return
+
+        if sub == "files":
+            if not topic.context_files:
+                await _reply(message, t("topic.files_empty", lang))
+                return
+            ctx_roots = allowed_context_roots(topic.project_path, settings)
+            listing_lines: list[str] = []
+            for entry in topic.context_files:
+                resolved, err = resolve_context_file_path(entry, topic.project_path, ctx_roots)
+                exists = resolved is not None and err is None and resolved.exists() and resolved.is_file()
+                badge = t("topic.file_present", lang) if exists else t("topic.file_missing", lang)
+                listing_lines.append(f"• {entry} ({badge})")
+            await _reply(message, t("topic.files_header", lang, listing="\n".join(listing_lines)))
+            return
+
+        if sub == "attach":
+            if not rest:
+                await _reply(message, t("topic.attach_usage", lang))
+                return
+            ctx_roots = allowed_context_roots(topic.project_path, settings)
+            norm_entry, err = validate_context_file_entry(rest, topic.project_path, ctx_roots, lang=lang)
+            if norm_entry is None:
+                await _reply(message, f"❌ {err}")
+                return
+            updated_files = list(topic.context_files)
+            if norm_entry not in updated_files:
+                updated_files.append(norm_entry)
+            updated = await update_topic(settings, chat_id, thread_id, context_files=tuple(updated_files))
+            await _reply(
+                message,
+                t("topic.file_attached", lang, entry=norm_entry, count=len(updated.context_files)),
+            )
+            return
+
+        if sub == "detach":
+            if not rest:
+                await _reply(message, t("topic.detach_usage", lang))
+                return
+            cleaned = rest.strip().strip('"').strip("'")
+            ctx_roots = allowed_context_roots(topic.project_path, settings)
+            norm_entry, _ = validate_context_file_entry(cleaned, topic.project_path, ctx_roots, lang=lang)
+            targets = {cleaned}
+            if norm_entry:
+                targets.add(norm_entry)
+            remaining = tuple(item for item in topic.context_files if item not in targets)
+            if len(remaining) == len(topic.context_files):
+                await _reply(message, t("topic.file_not_attached", lang, entry=cleaned))
+                return
+            await update_topic(settings, chat_id, thread_id, context_files=remaining)
+            await _reply(message, t("topic.file_detached", lang, entry=norm_entry or cleaned))
+            return
+
+        if sub in {"clear-files", "clear_files"}:
+            await update_topic(settings, chat_id, thread_id, context_files=())
+            await _reply(message, t("topic.files_cleared", lang))
+            return
+
+        await _reply(message, t("topic.unknown_subcommand", lang, sub=sub))
+
+    @router.message(Command("mute"))
+    async def cmd_mute(message: Message) -> None:
+        chat_id = message.chat.id
+        thread_id = message.message_thread_id
+        await clear_pending_plan(settings, chat_id, thread_id)
+        topic = await update_topic(settings, chat_id, thread_id, bot_enabled=False)
+        lang = _topic_lang(topic)
+        await _reply(message, t("mute.enabled", lang))
+
+    @router.message(Command("unmute"))
+    async def cmd_unmute(message: Message) -> None:
+        chat_id = message.chat.id
+        thread_id = message.message_thread_id
+        topic = await update_topic(settings, chat_id, thread_id, bot_enabled=True)
+        lang = _topic_lang(topic)
+        await _reply(message, t("unmute.enabled", lang))
 
     @router.message(Command("context"))
     async def cmd_context(message: Message) -> None:
@@ -1175,6 +1473,8 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
 
         async with lock:
             topic = await get_topic(settings, chat_id, thread_id, title=_extract_topic_title(message))
+            if not topic.bot_enabled:
+                return
             lang = _topic_lang(topic)
             pending = await get_pending_plan(settings, chat_id, thread_id)
             if pending is not None and pending.status == PLAN_STATUS_REVISION:
@@ -1213,6 +1513,13 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
             status_msg = await _reply(message, status_header)
 
             effective_prompt = prompt
+            if topic.context_files:
+                effective_prompt += build_context_files_prompt_block(
+                    topic.context_files,
+                    topic.project_path,
+                    allowed_context_roots(topic.project_path, settings),
+                    lang=lang,
+                )
             if not effective_conv_id:
                 effective_prompt += (
                     build_file_bridge_hint(allowed_roots, lang=lang)

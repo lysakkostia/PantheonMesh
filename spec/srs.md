@@ -2,7 +2,7 @@
 ## PantheonMesh — Telegram-First Multi-Topic Orchestrator over Antigravity CLI
 
 **Document Identifier:** `SRS-PANTHEONMESH-2026-V1`  
-**Document Version:** `1.6.0`  
+**Document Version:** `1.7.0`  
 **Document Status:** Approved MVP Baseline + Tracked Roadmap (`SPEC-GATE-01`)  
 **Standard Compliance:** IEEE Std 830-1998 / ISO/IEC/IEEE 29148:2018  
 **Repository Path:** `PantheonMesh/spec/srs.md`  
@@ -32,17 +32,17 @@ This Software Requirements Specification (SRS) defines the normative requirement
 12. Bilingual user-facing documentation: English primary (`README.md`, `docs/*.md`) with synchronized Ukrainian mirrors (`README.uk.md`, `docs/*.uk.md`), language switcher headers, and automated pair/link auditing (`REQ-FR-21`).
 13. Selectable bot interface language (`uk` / `en`) globally (`BOT_LANGUAGE`) and per-topic (`/lang`) via an internal `LocaleCatalog`, localized `set_my_commands`, localized `notify_hook` alerts, and optional turn-1 language hint (`REQ-FR-22`).
 14. Safe Markdown-to-Telegram HTML formatting (`parse_mode="HTML"`) with `html.escape`, `file:///` link stripping, 4096-char HTML overflow protection (`answer.md`), and automatic plain-text fallback on `TelegramBadRequest` (`REQ-FR-19`).
+15. Programmatic Telegram forum topic provisioning (`/topic create|rename|close|reopen|preset|attach|detach|files` + local CLI), per-topic rule profiles & `context_files` auto-injection, and silent notes-only mode (`bot_enabled = False`, `/mute`, `/unmute`) (`REQ-FR-17`).
 
 #### Planned Roadmap (Controlled Future Increments):
 1. Voice message and video note (`video_note`) transcription via `ffmpeg` + `faster-whisper` (`REQ-FR-11`).
 2. Multi-host worker routing (`@mac` / `@win`) with task leases (`REQ-FR-13`).
 3. Multi-device sync cluster: private Git vault for `.md` + Google Drive as media buffer/backup, device storage profiles, path index, and scheduled/end-of-turn sync (`REQ-FR-14`).
 4. Life assistant media workflows: Turkish receipt parsing, product photo catalog, and personal `.md` trackers (`REQ-FR-15`).
-5. Programmatic forum topic provisioning (`create_forum_topic`) & per-topic rule profiles (e.g. `Ration.md`, `context_policy`, silent notes mode) (`REQ-FR-17`).
-6. Pantheon specialized god personas (`AgentProfile`) and optional multi-avatar Telegram `PersonaBot` delivery (`REQ-FR-18`).
+5. Pantheon specialized god personas (`AgentProfile`) and optional multi-avatar Telegram `PersonaBot` delivery (`REQ-FR-18`).
 
 ### 1.3 Definitions, Acronyms, and Ubiquitous Language
-All domain concepts (`TopicState`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `PendingPlan`, `PlanHookRegistry`, `ContextPolicy`, `ContextHookToolkit`, `WorkspaceSnapshot`, `AgentProfile`, `PersonaBot`, `WorkerNode`, `LifecycleNotifyHook`, `PantheonVault`, `DeviceProfile`, `MediaIndex`, `SyncCluster`, `LocaleCatalog`, `TelegramHtmlFormatter`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
+All domain concepts (`TopicState`, `TopicPreset`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `PendingPlan`, `PlanHookRegistry`, `ContextPolicy`, `ContextHookToolkit`, `WorkspaceSnapshot`, `AgentProfile`, `PersonaBot`, `WorkerNode`, `LifecycleNotifyHook`, `PantheonVault`, `DeviceProfile`, `MediaIndex`, `SyncCluster`, `LocaleCatalog`, `TelegramHtmlFormatter`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
 
 ### 1.4 Specification-Driven Development (SDD) Protocol
 Development follows the four-phase SDD loop documented in [`docs/CODING_CONVENTION.md`](../docs/CODING_CONVENTION.md) and enforced by [`scripts/gate_verify.py`](../scripts/gate_verify.py):
@@ -231,6 +231,21 @@ PantheonMesh runs as a local long-polling Telegram bot daemon on the host workst
   2. `safe_edit_text` and `safe_answer_text` send/edit with `parse_mode="HTML"` and automatically fall back to plain text (`parse_mode=None`) if Telegram raises `TelegramBadRequest` (ignoring benign `"message is not modified"`), ensuring no response is ever lost.
   3. Length checks enforce both the 3500-char readable threshold and Telegram's 4096-char HTML limit (`TELEGRAM_MAX_HTML_CHARS = 4096`): responses whose plain text exceeds 3500 chars or whose rendered HTML exceeds 4096 chars export full Markdown as `answer.md` and never truncate inside an HTML tag (falling back to plain summary if HTML summary exceeds 4096 chars).
 
+#### REQ-FR-17: Programmatic Forum Topic Provisioning & Per-Topic Rule Profiles
+* **Description**: The system shall allow creating, renaming, closing, and reopening Telegram supergroup forum topics programmatically (via Bot API `create_forum_topic` / `edit_forum_topic` / `close_forum_topic` / `reopen_forum_topic` from `/topic` or local CLI), binding per-topic rule profiles (`TopicPreset`, `context_files`) automatically, and toggling silent bot-free notes mode (`/mute` / `/unmute`).
+* **Acceptance Criteria**:
+  1. **Programmatic Forum Topic Lifecycle (`/topic` & CLI `pantheonmesh.topic_profiles`)**:
+     - `/topic create <name> [preset] [--silent] [--project <path>] [--context <file>]` (and standalone local CLI `python -m pantheonmesh.topic_profiles create ...`) validates preset name, optional `--project` (inside `ALLOWED_ROOTS`), and optional `--context` files before calling Telegram Bot API `create_forum_topic` in `ALLOWED_CHAT_ID` (or current chat), then immediately initializes the SQLite `TopicState` row for `(chat_id, message_thread_id)`.
+     - `/topic rename <new_name>`, `/topic close`, and `/topic reopen` invoke Bot API `edit_forum_topic`, `close_forum_topic`, and `reopen_forum_topic` on non-General forum threads (rejecting `thread_id == 0`) and keep `topics.title` synchronized; matching CLI subcommands (`create`, `rename`, `close`, `reopen`, `mute`, `unmute`, `presets`) use bounded HTTP timeouts and never log `BOT_TOKEN`.
+  2. **Per-Topic Rule Profiles, Presets & Auto-Injected `context_files`**:
+     - SQLite `topics` persists `bot_enabled` (`INTEGER NOT NULL DEFAULT 1`, exposed as `bool`) and `context_files` (`TEXT NOT NULL DEFAULT '[]'`, exposed as `tuple[str, ...]`) with automatic `ALTER TABLE` schema migration and whitelisted `update_topic` fields.
+     - Built-in `TopicPreset` definitions (`default`, `code`, `plan`, `quick`/`btw`, `notes`/`silent`, `life`/`ration`) bundle `context_policy`, `mode`, `bot_enabled`, and `context_files` (e.g., `life` attaches `Ration.md`, `shopping.md`); `/topic`, `/topic preset <name>`, `/topic files`, `/topic attach <file>`, `/topic detach <file>`, and `/topic clear-files` inspect and manage per-topic rules.
+     - Attached `context_files` are validated against `[topic.project_path] + ALLOWED_ROOTS + ALLOWED_FILE_ROOTS` (blocking path traversal and directories) and automatically injected as a bounded prompt context block (`max_file_chars=2500`, `max_total_chars=6000`, skipping missing files fail-open) whenever prompts or plans run in that topic.
+  3. **Silent / Notes-Only Topic Mode (`bot_enabled = False`)**:
+     - A topic may be provisioned silent (`--silent` or `notes`/`silent` preset) or toggled via `/mute` / `/unmute`, persisting `bot_enabled` in SQLite (with read-only lookup `get_topic_bot_enabled` creating no rows or directories).
+     - `TopicMuteMiddleware` (registered on the router for messages and callback queries, plus an explicit guard in `handle_prompt`) silently ignores all messages and callbacks in threads where `bot_enabled == False`, allowing only `/unmute` (including `/unmute@botname`) until explicitly re-enabled.
+     - `/status` displays muted status and attached `context_files` when configured; all `/topic`, `/mute`, and `/unmute` responses and command descriptions are localized in `uk` and `en`.
+
 ---
 
 ### 3.2 Functional Requirements — Planned Roadmap
@@ -244,13 +259,6 @@ PantheonMesh runs as a local long-polling Telegram bot daemon on the host workst
   4. **Media Path Index (`MediaIndex`)**: A lightweight index file inside `PantheonVault` (e.g., `media_index.md` or `.jsonl`) maps each media item to its logical folder, Drive path, local path(s), date, tags, and short description so LLMs and zero-token `/ls` / `/send` locate files quickly without scanning disks or losing folder context.
   5. **SQLite Safety**: Live `data/pantheon.db` is never placed inside a cloud-synced folder. Backups use `sqlite3` `Connection.backup()` snapshots uploaded to `PantheonMedia/backups/`.
   6. **Safety & Configuration**: Sync is opt-in (`SYNC_ENABLED`), vault/media roots must remain within `ALLOWED_ROOTS` / `ALLOWED_FILE_ROOTS`, sync failures are fail-open (never blocking replies), and credentials are never logged.
-
-#### REQ-FR-17: Programmatic Forum Topic Provisioning & Per-Topic Rule Profiles (Planned)
-* **Description**: The system shall allow creating, renaming, and closing Telegram supergroup forum topics programmatically (via Bot API `create_forum_topic` / `edit_forum_topic` / `close_forum_topic` from `/topic` or local CLI), and binding per-topic rule profiles automatically.
-* **Planned Acceptance Criteria**:
-  1. `/topic create <name> [preset]` (and a local CLI helper) creates a forum topic in `ALLOWED_CHAT_ID` and immediately initializes its SQLite `TopicState` row using the resulting `message_thread_id`.
-  2. Per-topic rule profiles persist `context_policy` (`ephemeral`/`auto`/`sticky`), `project_path`, `model`, `mode`, and attached `context_files` (e.g., `Ration.md`, `shopping.md`), injected automatically when prompts run in that topic.
-  3. **Silent / Notes-Only Topic Mode (`bot_enabled = False`)**: A topic may be provisioned as bot-free (e.g. `/topic create <name> --silent`) or toggled via `/mute` / `/unmute`, causing the bot to silently ignore all messages and perform zero actions in that thread until explicitly re-enabled.
 
 #### REQ-FR-18: Pantheon Agent Profiles & Multi-Avatar Persona Bots (Planned)
 * **Description**: The system shall support named specialized agent personas ("god" profiles such as `zeus`, `athena`, `demeter`, `hermes`) that run inside a single unified PantheonMesh process and optionally post through dedicated Telegram bot tokens for distinct avatars and display names.

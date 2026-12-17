@@ -36,6 +36,9 @@ C:\Python314\python.exe -m venv .venv
 - `/model [id]` — інтерактивний вибір або пряме встановлення моделі
 - `/mode <plan|accept-edits|auto|default>` — режим виконання `agy`
 - `/project <шлях>` — прив'язати тему до директорії всередині `ALLOWED_ROOTS`
+- `/topic [create|rename|close|reopen|preset|files|attach|detach|clear-files]` — програмно створювати та налаштовувати теми супергрупи, пресети (`default`, `code`, `plan`, `quick`, `notes`, `life`) і прикріплені `context_files`
+- `/mute` — вимкнути бота в поточній темі (тихий режим нотаток, `bot_enabled = False`)
+- `/unmute` — знову увімкнути бота в заглушеній темі
 - `/send <шлях|назва>` — знайти і надіслати файл або фото з дозволених папок (`ALLOWED_FILE_ROOTS`, за замовчуванням Desktop, Downloads і папка теми)
 - `/ls [фільтр]` — показати останні файли з дозволених папок із кнопками миттєвої відправки (без витрати токенів)
 - `/git_status` — стан git у прив'язаній папці проєкту (без витрати токенів)
@@ -70,4 +73,11 @@ C:\Python314\python.exe -m venv .venv
 .venv\Scripts\python.exe -m pantheonmesh.local_hooks --install-global
 .venv\Scripts\python.exe -m pantheonmesh.local_hooks --install-workspace S:\path\to\other-repo
 .venv\Scripts\python.exe -m pantheonmesh.local_hooks snapshot .
+```
+
+Локальний CLI для програмного створення тем та профілів (`REQ-FR-17`):
+```powershell
+.venv\Scripts\python.exe -m pantheonmesh.topic_profiles presets
+.venv\Scripts\python.exe -m pantheonmesh.topic_profiles create "Раціон" --preset life --project S:\programiren\Life
+.venv\Scripts\python.exe -m pantheonmesh.topic_profiles create "Особисті нотатки" --silent
 ```

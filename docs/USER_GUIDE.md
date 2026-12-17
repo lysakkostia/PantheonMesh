@@ -34,6 +34,8 @@
 - `/model [id]` — interactive picker or direct model switch (Gemini / Claude / Orchestrator) for the current topic.
 - `/mode <plan|accept-edits|auto|default>` — set the `agy` execution mode.
 - `/project <path>` — bind the topic to a project directory inside `ALLOWED_ROOTS` (resets the previous session).
+- `/topic [create|rename|close|reopen|preset|files|attach|detach|clear-files]` — programmatically create, rename, close, or reopen forum topics, apply rule presets (`default`, `code`, `plan`, `quick`, `notes`, `life`), and attach per-topic `context_files` (e.g., `Ration.md`, `shopping.md`) that are injected automatically into prompts.
+- `/mute` / `/unmute` — toggle silent notes-only mode (`bot_enabled = False`): while muted, the bot ignores all messages and callbacks in that thread until `/unmute` is sent.
 - `/send <path|name>` — immediately send a file or photo from allowed directories (`ALLOWED_FILE_ROOTS`, defaulting to Desktop, Downloads, and the topic folder) without spending LLM tokens.
 - `/ls [filter]` — list recent files from allowed directories with 2-column buttons for instant delivery to Telegram without calling an LLM.
 - `/git_status` — show `git status -sb` in the bound project folder immediately.
@@ -92,3 +94,20 @@ The `pantheonmesh.local_hooks` module brings the same optimizations to both Tele
    .venv\Scripts\python.exe -m pantheonmesh.local_hooks diff . --stat
    .venv\Scripts\python.exe -m pantheonmesh.local_hooks list .\shopping.md add "Milk"
    ```
+
+---
+
+## 6. Programmatic Topics, Presets & Silent Notes Mode (`REQ-FR-17`)
+
+You can create and configure Telegram supergroup topics either from Telegram (`/topic`) or from your PC terminal:
+
+```powershell
+.venv\Scripts\python.exe -m pantheonmesh.topic_profiles presets
+.venv\Scripts\python.exe -m pantheonmesh.topic_profiles create "Food Log" --preset life --project S:\programiren\Life
+.venv\Scripts\python.exe -m pantheonmesh.topic_profiles create "Notes" --silent
+.venv\Scripts\python.exe -m pantheonmesh.topic_profiles rename 123 "Nutrition"
+.venv\Scripts\python.exe -m pantheonmesh.topic_profiles mute 123
+.venv\Scripts\python.exe -m pantheonmesh.topic_profiles unmute 123
+```
+
+Built-in presets: `default` (`auto`), `code` (`sticky`, `accept-edits`), `plan` (`sticky`, `plan`), `quick`/`btw` (`ephemeral`), `notes`/`silent` (`bot_enabled=False`), and `life`/`ration` (`auto` + `Ration.md`, `shopping.md`).

@@ -17,8 +17,8 @@ PantheonMesh is structured as a thin, resilient Python orchestration layer betwe
 | [`pantheonmesh/__main__.py`](../pantheonmesh/__main__.py) | Entry point: logging setup, `BOT_TOKEN` validation, DB initialization, Remote Control auto-start, lifecycle/context hook sync (`ensure_notify_hook_installed`, `ensure_local_hooks_installed`), middleware/router wiring, `set_my_commands`, and polling loop. |
 | [`pantheonmesh/config.py`](../pantheonmesh/config.py) | Loads `.env` into immutable `Settings`, resolves `AGY_PATH`, `DATA_DIR`, `ALLOWED_ROOTS`, `ALLOWED_FILE_ROOTS`, `BOT_LANGUAGE`, `PROMPT_LANGUAGE_HINT`, and parses Go-style durations (`parse_duration_seconds`). |
 | [`pantheonmesh/i18n.py`](../pantheonmesh/i18n.py) | Internal `LocaleCatalog` (`uk` / `en`) providing `t()`, localized Telegram `BotCommand` lists (`get_bot_commands`), `/lang` inline keyboard (`build_language_markup`), and turn-1 language hints. |
-| [`pantheonmesh/security.py`](../pantheonmesh/security.py) | `AccessControlMiddleware`: enforces `SetupMode` (`/id`-only when `OWNER_USER_ID` is empty) or strict `OWNER_USER_ID` + `ALLOWED_CHAT_ID` whitelist. |
-| [`pantheonmesh/storage.py`](../pantheonmesh/storage.py) | Async-wrapped SQLite persistence (`data/pantheon.db`, auto-migrated from `hermes.db`) storing per-topic `TopicState` and `PendingPlan` keyed by `(chat_id, thread_id)`. |
+| [`pantheonmesh/security.py`](../pantheonmesh/security.py) | `AccessControlMiddleware` (`SetupMode` `/id`-only or strict `OWNER_USER_ID` + `ALLOWED_CHAT_ID` whitelist) and `TopicMuteMiddleware` (drops updates in `bot_enabled=False` threads except `/unmute`). |
+| [`pantheonmesh/storage.py`](../pantheonmesh/storage.py) | Async-wrapped SQLite persistence (`data/pantheon.db`, auto-migrated from `hermes.db`) storing per-topic `TopicState` (including `bot_enabled` and `context_files`) and `PendingPlan` keyed by `(chat_id, thread_id)`. |
 | [`pantheonmesh/agy_runner.py`](../pantheonmesh/agy_runner.py) | Subprocess wrapper for `agy models` (600s cache) and `agy -p --output-format json --conversation`, enforcing per-topic locks, `MAX_PARALLEL` semaphore, `--add-dir`, `--settings`, and kill-on-timeout. |
 | [`pantheonmesh/file_bridge.py`](../pantheonmesh/file_bridge.py) | Whitelisted outbound media/file bridge: parses `[SEND_PHOTO]`/`[SEND_FILE]` directives, searches `ALLOWED_FILE_ROOTS`, and enforces path + Telegram size limits. |
 | [`pantheonmesh/formatting.py`](../pantheonmesh/formatting.py) | Safe Markdown-to-Telegram HTML converter (`markdown_to_telegram_html`) and delivery helpers (`safe_edit_text`, `safe_answer_text`) with `html.escape`, 4096-char HTML overflow protection, and automatic plain-text fallback on `TelegramBadRequest`. |
@@ -27,7 +27,8 @@ PantheonMesh is structured as a thin, resilient Python orchestration layer betwe
 | [`pantheonmesh/context_hooks.py`](../pantheonmesh/context_hooks.py) | Shared zero-LLM helpers: recent-file indexing, `git status`/`diff` summaries, Markdown checklist shortcuts, `file:///` sanitization, token-cache footers, and `ephemeral`/`auto`/`sticky` context policies. |
 | [`pantheonmesh/local_hooks.py`](../pantheonmesh/local_hooks.py) | Reusable Antigravity `SessionStart`/`PreInvocation` lifecycle hooks (`hooks.json`) and standalone multi-repo CLI (`snapshot`, `recent`, `git-status`, `diff`, `list`, `sanitize`). |
 | [`pantheonmesh/notify_hook.py`](../pantheonmesh/notify_hook.py) | Standalone fail-open Antigravity `hooks.json` (`Stop`, `PreToolUse:ask_question`) notifier pushing turn-completion alerts with Remote Control links to Telegram across App, IDE, and CLI. |
-| [`pantheonmesh/handlers.py`](../pantheonmesh/handlers.py) | `aiogram` router handling `/id`, `/start`, `/help`, `/status`, `/model`, `/mode`, `/project`, `/send`, `/ls`, `/git_status`, `/diff`, `/list`, `/context`, `/lang`, `/plan`, `/cancel`, `/web`, `/new`, plan/context/lang callbacks, and prompt execution with `answer.md` export. |
+| [`pantheonmesh/topic_profiles.py`](../pantheonmesh/topic_profiles.py) | Programmatic Telegram forum topic provisioning (`createForumTopic`/`editForumTopic`/`closeForumTopic`/`reopenForumTopic` + local CLI), `TopicPreset` templates, and sandboxed `context_files` prompt injection (`REQ-FR-17`). |
+| [`pantheonmesh/handlers.py`](../pantheonmesh/handlers.py) | `aiogram` router handling `/id`, `/start`, `/help`, `/status`, `/model`, `/mode`, `/project`, `/topic`, `/mute`, `/unmute`, `/send`, `/ls`, `/git_status`, `/diff`, `/list`, `/context`, `/lang`, `/plan`, `/cancel`, `/web`, `/new`, plan/context/lang callbacks, and prompt execution with `answer.md` export. |
 
 ---
 
@@ -46,6 +47,8 @@ CREATE TABLE IF NOT EXISTS topics (
     context_policy TEXT NOT NULL DEFAULT 'auto',
     last_tokens INTEGER NOT NULL DEFAULT 0,
     language TEXT NOT NULL DEFAULT '',
+    bot_enabled INTEGER NOT NULL DEFAULT 1,
+    context_files TEXT NOT NULL DEFAULT '[]',
     updated_at TEXT NOT NULL,
     PRIMARY KEY (chat_id, thread_id)
 );
@@ -97,3 +100,4 @@ CREATE TABLE IF NOT EXISTS pending_plans (
 * **Token Optimization & Reusable Context Hooks (`REQ-FR-16`, active)**: Shared deterministic toolkit (`context_hooks.py` + `local_hooks.py`) reduces token overhead via zero-token `/ls`, `/git_status`, `/diff`, `/list` handlers, 1st-turn workspace enrichment, `ephemeral`/`auto`/`sticky` session lifecycle, `file:///` link sanitization, and reusable `SessionStart`/`PreInvocation` hooks across PantheonMesh and external repositories.
 * **Selectable Bot Interface Language (`REQ-FR-22`, active)**: `pantheonmesh/i18n.py` centralizes `uk`/`en` UI strings, button labels, `notify_hook` alerts, localized `set_my_commands` (`language_code`), global `BOT_LANGUAGE`, per-topic `/lang` overrides persisted in `topics.language`, and optional turn-1 language hints (`PROMPT_LANGUAGE_HINT`).
 * **Safe Markdown-to-Telegram HTML Formatting (`REQ-FR-19`, active)**: `pantheonmesh/formatting.py` converts agent Markdown (headings, bold/italic/strikethrough, inline/fenced code, bullets, blockquotes, HTTP links) to safely escaped Telegram HTML (`parse_mode="HTML"`), strips raw `file:///` links, exports `answer.md` when plain text > 3500 chars or HTML > 4096 chars, and automatically falls back to plain text on `TelegramBadRequest`.
+* **Programmatic Forum Topics & Per-Topic Rule Profiles (`REQ-FR-17`, active)**: `pantheonmesh/topic_profiles.py`, `TopicMuteMiddleware`, and `/topic` / `/mute` / `/unmute` allow creating, renaming, closing, and reopening forum topics (via Telegram or CLI), applying presets (`default`, `code`, `plan`, `quick`, `notes`, `life`), auto-injecting sandboxed `context_files` into prompts, and silencing notes-only threads (`bot_enabled=False`).
