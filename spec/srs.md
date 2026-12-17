@@ -36,6 +36,7 @@ This Software Requirements Specification (SRS) defines the normative requirement
 6. Token optimization, per-topic context policies (`ephemeral` / `auto` / `sticky`), and deterministic PC-side hooks (`REQ-FR-16`).
 7. Programmatic forum topic provisioning (`create_forum_topic`) & per-topic rule profiles (e.g. `Ration.md`, `context_policy`, silent notes mode) (`REQ-FR-17`).
 8. Pantheon specialized god personas (`AgentProfile`) and optional multi-avatar Telegram `PersonaBot` delivery (`REQ-FR-18`).
+9. Safe Markdown-to-Telegram HTML formatting (`###`, `**bold**`, code blocks) with automatic plain-text fallback (`REQ-FR-19`).
 
 ### 1.3 Definitions, Acronyms, and Ubiquitous Language
 All domain concepts (`TopicState`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `AgentProfile`, `PersonaBot`, `WorkerNode`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
@@ -192,7 +193,16 @@ PantheonMesh runs as a local long-polling Telegram bot daemon on the host workst
 * **Planned Acceptance Criteria**:
   1. `AgentProfile` definitions bundle `name`, `display_badge`, `model`, `mode`, `context_policy`, `system_prompt`, and `context_files`.
   2. Topics can bind a default persona via `/agent <name>` or invoke one ad-hoc via `@<name> <prompt>` prefix.
-  3. **Optional Multi-Avatar Delivery**: When a persona's optional Telegram token (e.g., `BOT_TOKEN_ZEUS`, `BOT_TOKEN_ATHENA`, `BOT_TOKEN_DEMETER`) is configured in `.env` and added to the supergroup, PantheonMesh sends that persona's replies via its dedicated `Bot` instance (showing its own Telegram avatar and display name) while sharing one SQLite store and concurrency lock; personas without a separate token gracefully fall back to the primary bot with a profile header badge.
+  3. **Single-Bot Default & Optional Send-Only Multi-Avatar `PersonaBot`**:
+     - **Single-Bot Default (Recommended)**: All `AgentProfile` personas work out of the box via the single primary bot (differentiated by topic icon/title and a compact profile badge) so self-hosted users only ever need one `@BotFather` username.
+     - **Optional Multi-Avatar Delivery (Send-Only)**: When an optional persona token (e.g., `BOT_TOKEN_ZEUS`, `BOT_TOKEN_ATHENA`, `BOT_TOKEN_DEMETER`) is configured in `.env` and added to the supergroup, PantheonMesh uses that `Bot` instance strictly in **send-only** mode — no polling is started on secondary bots and `set_my_commands([])` clears their command menu so they never pollute the supergroup `/` autocomplete with `/model@random_bot`. Their `@username` can be arbitrary because Telegram displays only their non-unique Display Name and avatar in the chat feed.
+
+#### REQ-FR-19: Safe Markdown-to-Telegram HTML Formatting (Planned)
+* **Description**: The system shall convert standard LLM Markdown output (`###` headings, `**bold**`, `*italic*`, `` `code` ``, fenced code blocks, bullet lists, and HTTP links) into safely escaped Telegram HTML (`parse_mode="HTML"`), while stripping raw `file:///` Markdown links.
+* **Planned Acceptance Criteria**:
+  1. Headings (`#`..`###`) render as bold section titles (`<b>...</b>`), bold/italic/code/pre blocks convert to Telegram HTML tags with `html.escape()` on raw text, and `file:///` links simplify to plain filenames.
+  2. If Telegram API rejects a formatted message (`TelegramBadRequest`), the bot automatically falls back to sending/editing plain text (`parse_mode=None`) so no response is ever lost.
+  3. HTML length checks respect Telegram's 4096-character limit (exporting long responses as `answer.md`).
 
 ---
 

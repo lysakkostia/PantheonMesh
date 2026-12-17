@@ -12,7 +12,7 @@
 
 In accordance with **Specification-Driven Development (SDD)**, every module in `pantheonmesh/`, every test suite in `tests/`, and every documentation artifact in `docs/` & `README.md` maps bidirectionally to a requirement in [`spec/srs.md`](srs.md):
 1. **Zero orphaned requirements**: All `10` MVP Functional Requirements (`REQ-FR-01`..`REQ-FR-09`, `REQ-FR-12`) and `4` Non-Functional Requirements (`REQ-NFR-01`..`REQ-NFR-04`) are verified by automated tests and gate scripts.
-2. **Tracked Roadmap**: Planned capabilities (`REQ-FR-10`, `REQ-FR-11`, `REQ-FR-13`..`REQ-FR-18`) are registered explicitly with `PLANNED` status so future increments follow `SPEC -> TEST -> CODE -> GATE`.
+2. **Tracked Roadmap**: Planned capabilities (`REQ-FR-10`, `REQ-FR-11`, `REQ-FR-13`..`REQ-FR-19`) are registered explicitly with `PLANNED` status so future increments follow `SPEC -> TEST -> CODE -> GATE`.
 3. **Automated Audit**: Verified programmatically via [`scripts/audit_rtm.py`](../scripts/audit_rtm.py) and [`scripts/gate_verify.py`](../scripts/gate_verify.py).
 
 ---
@@ -39,6 +39,7 @@ In accordance with **Specification-Driven Development (SDD)**, every module in `
 | **Token optimization, context policies & local hooks** | `REQ-FR-16` | `PM-ROAD-08` | Pre-LLM `/ls`/shortcuts, recent-files pre-hook, `ephemeral\|auto\|sticky`, post-run cleanup | `TBD (Roadmap)` | `TBD (Roadmap)` | `/context`, `/ls`, `[🧹 Нова сесія]` (planned) | `spec/srs.md` §3.2 | **PLANNED** |
 | **Programmatic forum topic provisioning & rules** | `REQ-FR-17` | `PM-ROAD-09` | Bot API `create_forum_topic` (`/topic`), per-topic `context_policy`, `context_files` (`Ration.md`), silent/no-bot notes mode (`/mute`) | `TBD (Roadmap)` | `TBD (Roadmap)` | `/topic`, `/mute` & CLI (planned) | `spec/srs.md` §3.2 | **PLANNED** |
 | **Pantheon personas & multi-avatar bots** | `REQ-FR-18` | `PM-ROAD-10` | `AgentProfile` personas (`/agent`, `@name`), optional `BOT_TOKEN_<NAME>` distinct avatars | `TBD (Roadmap)` | `TBD (Roadmap)` | `/agent`, persona bots (planned) | `spec/srs.md` §3.2<br>`spec/glossary.md` | **PLANNED** |
+| **Safe Markdown-to-Telegram HTML formatting** | `REQ-FR-19` | `PM-ROAD-11` | Convert Markdown (`###`, `**`, `` ` ``) to escaped HTML (`parse_mode="HTML"`) with plain-text fallback | `TBD (Roadmap)` | `TBD (Roadmap)` | Formatted Telegram replies (planned) | `spec/srs.md` §3.2 | **PLANNED** |
 | **Zero shell injection & secret hygiene** | `REQ-NFR-01` | `PM-NFR-01` | Only `create_subprocess_exec`, no `--dangerously-skip-permissions`, `.env` gitignored | `tests/test_agy_runner.py`<br>`scripts/lint_convention.py` | `pantheonmesh/agy_runner.py`<br>`.gitignore` | Internal security invariant | `docs/CODING_CONVENTION.md` §4 | **VERIFIED (PASS)** |
 | **Bounded subprocess timeouts & UTF-8 safety** | `REQ-NFR-02` | `PM-NFR-02` | Outer `wait_for` (`AGY_TIMEOUT + 60s`) with `proc.kill()`, `errors="replace"` | `tests/test_agy_runner.py` (`test_run_prompt_timeout_kills_process`) | `pantheonmesh/agy_runner.py` (`_terminate_process`, `run_prompt`) | Internal reliability invariant | `docs/CODING_CONVENTION.md` §4 | **VERIFIED (PASS)** |
 | **Windows PowerShell `AllSigned` compatibility** | `REQ-NFR-03` | `PM-NFR-03` | Direct `.venv\Scripts\python.exe` and `agy.exe` invocation (no `.ps1`) | `scripts/gate_verify.py` | `pantheonmesh/config.py`<br>`scripts/gate_verify.py` | Direct CLI execution | `docs/CODING_CONVENTION.md` §1<br>`README.md` §Встановлення | **VERIFIED (PASS)** |
@@ -50,5 +51,5 @@ In accordance with **Specification-Driven Development (SDD)**, every module in `
 
 * **MVP Functional Requirements:** `10 / 10` (`REQ-FR-01`..`REQ-FR-09`, `REQ-FR-12`, `100% VERIFIED (PASS)`).
 * **Non-Functional Requirements:** `4 / 4` (`REQ-NFR-01`..`REQ-NFR-04`, `100% VERIFIED (PASS)`).
-* **Roadmap Functional Requirements:** `8` (`REQ-FR-10`, `REQ-FR-11`, `REQ-FR-13`..`REQ-FR-18`, `PLANNED`).
+* **Roadmap Functional Requirements:** `9` (`REQ-FR-10`, `REQ-FR-11`, `REQ-FR-13`..`REQ-FR-19`, `PLANNED`).
 * **Orphaned Requirements / Unreferenced Test Suites / Broken File Links:** `0` (enforced by `scripts/audit_rtm.py`).

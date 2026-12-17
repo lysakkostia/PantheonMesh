@@ -46,6 +46,7 @@ C:\Python314\python.exe -m venv .venv
 - [spec/traceability_matrix.md](spec/traceability_matrix.md) — двостороння матриця трасування вимог (RTM)
 - [docs/CODING_CONVENTION.md](docs/CODING_CONVENTION.md) — стандарти Python-коду та безпеки
 - [docs/architecture.md](docs/architecture.md) — архітектура системи, схема БД та модель паралелізму
+- [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — посібник користувача та налаштування власного бота
 - [logs/spec_gate_decision.md](logs/spec_gate_decision.md) — рішення SDD Gate (`SPEC-GATE-01`)
 
 Перевірка тестів та SDD Gate:
