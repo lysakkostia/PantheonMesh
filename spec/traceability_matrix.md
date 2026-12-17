@@ -11,8 +11,8 @@
 ## 1. Overview & SDD Traceability Guarantee
 
 In accordance with **Specification-Driven Development (SDD)**, every module in `pantheonmesh/`, every test suite in `tests/`, and every documentation artifact in `docs/` & `README.md` maps bidirectionally to a requirement in [`spec/srs.md`](srs.md):
-1. **Zero orphaned requirements**: All `10` MVP Functional Requirements (`REQ-FR-01`..`REQ-FR-09`, `REQ-FR-12`) and `4` Non-Functional Requirements (`REQ-NFR-01`..`REQ-NFR-04`) are verified by automated tests and gate scripts.
-2. **Tracked Roadmap**: Planned capabilities (`REQ-FR-10`, `REQ-FR-11`, `REQ-FR-13`..`REQ-FR-19`) are registered explicitly with `PLANNED` status so future increments follow `SPEC -> TEST -> CODE -> GATE`.
+1. **Zero orphaned requirements**: All `11` implemented Functional Requirements (`REQ-FR-01`..`REQ-FR-10`, `REQ-FR-12`) and `4` Non-Functional Requirements (`REQ-NFR-01`..`REQ-NFR-04`) are verified by automated tests and gate scripts.
+2. **Tracked Roadmap**: Planned capabilities (`REQ-FR-11`, `REQ-FR-13`..`REQ-FR-19`) are registered explicitly with `PLANNED` status so future increments follow `SPEC -> TEST -> CODE -> GATE`.
 3. **Automated Audit**: Verified programmatically via [`scripts/audit_rtm.py`](../scripts/audit_rtm.py) and [`scripts/gate_verify.py`](../scripts/gate_verify.py).
 
 ---
@@ -30,7 +30,7 @@ In accordance with **Specification-Driven Development (SDD)**, every module in `
 | **Prevent Telegram formatting & length crashes** | `REQ-FR-07` | `PM-MVP-07` | Plain text output (`parse_mode=None`), footer, `>3500` chars exported as `answer.md` | `tests/test_handlers.py` (`TestHandlers.test_long_response_exports_md`) | `pantheonmesh/handlers.py` (`handle_prompt`) | `answer.md` attachment + footer | `docs/architecture.md` §1 | **VERIFIED (PASS)** |
 | **Load `.env` cleanly and fail fast without token** | `REQ-FR-08` | `PM-MVP-08` | Import-safe `load_settings`, duration parser, exit code `1` if `BOT_TOKEN` missing | `tests/test_config.py` | `pantheonmesh/config.py` (`Settings`, `load_settings`, `parse_duration_seconds`)<br>`pantheonmesh/__main__.py` (`main`) | CLI startup & `/help` | `docs/CODING_CONVENTION.md` §3<br>`README.md` §Встановлення | **VERIFIED (PASS)** |
 | **Hybrid Telegram + Remote Control Web handoff** | `REQ-FR-09` | `PM-MVP-10` | `REMOTE_CONTROL_INSTANCE_ID`, `build_remote_url`, `/web`, `🌐 Відкрити в Web` button | `tests/test_remote_control.py`<br>`tests/test_handlers.py` | `pantheonmesh/remote_control.py`<br>`pantheonmesh/handlers.py`<br>`pantheonmesh/config.py` | `/web` & `🌐 Відкрити в Web` | `docs/architecture.md` §1, §5<br>`README.md` §Команди | **VERIFIED (PASS)** |
-| **Two-phase interactive plan & approval buttons** | `REQ-FR-10` | `PM-ROAD-02` | Plan preview + `[✅ Виконати]` `[✏️ Правки]` `[❌ Скасувати]` & SDK hooks | `TBD (Roadmap)` | `TBD (Roadmap)` | Plan approval buttons (planned) | `spec/srs.md` §3.2 | **PLANNED** |
+| **Two-phase interactive plan & approval buttons** | `REQ-FR-10` | `PM-ROAD-02` | Plan preview + `[✅ Виконати]` `[✏️ Правки]` `[❌ Скасувати]` & `PlanHookRegistry` | `tests/test_plan_flow.py`<br>`tests/test_config.py`<br>`tests/test_agy_runner.py` | `pantheonmesh/plan_flow.py`<br>`pantheonmesh/handlers.py`<br>`pantheonmesh/storage.py`<br>`pantheonmesh/agy_runner.py`<br>`pantheonmesh/config.py` | `/plan`, `/cancel` & approval buttons | `docs/architecture.md` §1, §2<br>`README.md` §Команди | **VERIFIED (PASS)** |
 | **Voice messages & video notes transcription** | `REQ-FR-11` | `PM-ROAD-03` | `ffmpeg` extraction + `faster-whisper` STT + recognized text echo | `TBD (Roadmap)` | `TBD (Roadmap)` | Voice / `video_note` (planned) | `spec/srs.md` §3.2 | **PLANNED** |
 | **Send whitelisted photos & files from PC** | `REQ-FR-12` | `PM-MVP-09` | `ALLOWED_FILE_ROOTS`, `--add-dir`, `/send`, `[SEND_PHOTO]`/`[SEND_FILE]` bridge | `tests/test_file_bridge.py`<br>`tests/test_handlers.py` | `pantheonmesh/file_bridge.py`<br>`pantheonmesh/handlers.py`<br>`pantheonmesh/agy_runner.py` | `/send <path\|name>` & outbound attachments | `docs/architecture.md` §1<br>`README.md` §Команди | **VERIFIED (PASS)** |
 | **Multi-host worker routing (`@mac` / `@win`)** | `REQ-FR-13` | `PM-ROAD-05` | Topic host defaults, `@mac`/`@win` overrides, task leases, offline queue | `TBD (Roadmap)` | `TBD (Roadmap)` | `/host` / `@node` (planned) | `spec/srs.md` §3.2<br>`docs/architecture.md` §5 | **PLANNED** |
@@ -49,7 +49,7 @@ In accordance with **Specification-Driven Development (SDD)**, every module in `
 
 ## 3. Coverage Analysis Summary
 
-* **MVP Functional Requirements:** `10 / 10` (`REQ-FR-01`..`REQ-FR-09`, `REQ-FR-12`, `100% VERIFIED (PASS)`).
+* **Implemented Functional Requirements:** `11 / 11` (`REQ-FR-01`..`REQ-FR-10`, `REQ-FR-12`, `100% VERIFIED (PASS)`).
 * **Non-Functional Requirements:** `4 / 4` (`REQ-NFR-01`..`REQ-NFR-04`, `100% VERIFIED (PASS)`).
-* **Roadmap Functional Requirements:** `9` (`REQ-FR-10`, `REQ-FR-11`, `REQ-FR-13`..`REQ-FR-19`, `PLANNED`).
+* **Roadmap Functional Requirements:** `8` (`REQ-FR-11`, `REQ-FR-13`..`REQ-FR-19`, `PLANNED`).
 * **Orphaned Requirements / Unreferenced Test Suites / Broken File Links:** `0` (enforced by `scripts/audit_rtm.py`).

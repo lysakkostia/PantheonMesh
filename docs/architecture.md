@@ -15,11 +15,12 @@ PantheonMesh is structured as a thin, resilient Python orchestration layer betwe
 | [`pantheonmesh/__main__.py`](../pantheonmesh/__main__.py) | Entry point: logging setup, `BOT_TOKEN` validation, DB initialization, Remote Control auto-start, middleware/router wiring, `set_my_commands`, and polling loop. |
 | [`pantheonmesh/config.py`](../pantheonmesh/config.py) | Loads `.env` into immutable `Settings`, resolves `AGY_PATH`, `DATA_DIR`, `ALLOWED_ROOTS`, `ALLOWED_FILE_ROOTS`, and parses Go-style durations (`parse_duration_seconds`). |
 | [`pantheonmesh/security.py`](../pantheonmesh/security.py) | `AccessControlMiddleware`: enforces `SetupMode` (`/id`-only when `OWNER_USER_ID` is empty) or strict `OWNER_USER_ID` + `ALLOWED_CHAT_ID` whitelist. |
-| [`pantheonmesh/storage.py`](../pantheonmesh/storage.py) | Async-wrapped SQLite persistence (`data/pantheon.db`, auto-migrated from `hermes.db`) storing per-topic `TopicState` keyed by `(chat_id, thread_id)`. |
-| [`pantheonmesh/agy_runner.py`](../pantheonmesh/agy_runner.py) | Subprocess wrapper for `agy models` (600s cache) and `agy -p --output-format json --conversation`, enforcing per-topic locks, `MAX_PARALLEL` semaphore, `--add-dir`, and kill-on-timeout. |
+| [`pantheonmesh/storage.py`](../pantheonmesh/storage.py) | Async-wrapped SQLite persistence (`data/pantheon.db`, auto-migrated from `hermes.db`) storing per-topic `TopicState` and `PendingPlan` keyed by `(chat_id, thread_id)`. |
+| [`pantheonmesh/agy_runner.py`](../pantheonmesh/agy_runner.py) | Subprocess wrapper for `agy models` (600s cache) and `agy -p --output-format json --conversation`, enforcing per-topic locks, `MAX_PARALLEL` semaphore, `--add-dir`, `--settings`, and kill-on-timeout. |
 | [`pantheonmesh/file_bridge.py`](../pantheonmesh/file_bridge.py) | Whitelisted outbound media/file bridge: parses `[SEND_PHOTO]`/`[SEND_FILE]` directives, searches `ALLOWED_FILE_ROOTS`, and enforces path + Telegram size limits. |
+| [`pantheonmesh/plan_flow.py`](../pantheonmesh/plan_flow.py) | Two-phase interactive plan approval markup (`[✅ Виконати]`, `[✏️ Правки]`, `[❌ Скасувати]`), prompt builders, and typed `PlanHookRegistry` lifecycle hooks. |
 | [`pantheonmesh/remote_control.py`](../pantheonmesh/remote_control.py) | Checks `agy remote-control status` / live `serve` process, auto-starts `--session` daemon for `agy` backend, and builds `https://antigravity.google.com` handoff links (`🌐 Відкрити в Web`). |
-| [`pantheonmesh/handlers.py`](../pantheonmesh/handlers.py) | `aiogram` router handling `/id`, `/start`, `/help`, `/status`, `/model`, `/mode`, `/project`, `/send`, `/web`, `/new`, and prompt execution with `answer.md` export and media attachments. |
+| [`pantheonmesh/handlers.py`](../pantheonmesh/handlers.py) | `aiogram` router handling `/id`, `/start`, `/help`, `/status`, `/model`, `/mode`, `/project`, `/send`, `/plan`, `/cancel`, `/web`, `/new`, plan callbacks, and prompt execution with `answer.md` export. |
 
 ---
 
@@ -35,6 +36,22 @@ CREATE TABLE IF NOT EXISTS topics (
     model TEXT NOT NULL,
     mode TEXT NOT NULL DEFAULT '',
     conversation_id TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (chat_id, thread_id)
+);
+```
+Table `pending_plans`:
+```sql
+CREATE TABLE IF NOT EXISTS pending_plans (
+    chat_id INTEGER NOT NULL,
+    thread_id INTEGER NOT NULL,
+    plan_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    original_prompt TEXT NOT NULL,
+    plan_text TEXT NOT NULL,
+    conversation_id TEXT NOT NULL DEFAULT '',
+    execute_mode TEXT NOT NULL DEFAULT 'accept-edits',
+    created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (chat_id, thread_id)
 );
@@ -61,7 +78,7 @@ CREATE TABLE IF NOT EXISTS topics (
 
 ---
 
-## 5. Planned Extensions (`REQ-FR-10`, `REQ-FR-11`, `REQ-FR-13` .. `REQ-FR-18`)
+## 5. Active Integrations & Planned Extensions (`REQ-FR-11`, `REQ-FR-13` .. `REQ-FR-19`)
 
 * **Hybrid Telegram + Remote Control (`REQ-FR-09`, active)**: Running `agy remote-control start --name "<hostname>-cli" --session` alongside PantheonMesh exposes the exact same CLI `conversation_id` on `https://antigravity.google.com`, allowing seamless handoff from Telegram topics to full Web UI diff/plan review and back.
 * **Multi-Host Workers (`REQ-FR-13`)**: Future worker split assigns always-on background routines to `@mac` and heavy local builds to `@win`, coordinated by host leases and dual-repo Git + Google Drive sync (`REQ-FR-14`).
