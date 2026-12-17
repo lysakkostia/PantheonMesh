@@ -46,6 +46,10 @@ class TestConfig(unittest.TestCase):
             self.assertIn(expected_topics, settings.ALLOWED_FILE_ROOTS)
             self.assertEqual(settings.REMOTE_CONTROL_INSTANCE_ID, "")
             self.assertEqual(settings.REMOTE_CONTROL_NAME, "")
+            self.assertEqual(settings.REMOTE_CONTROL_APP_INSTANCE_ID, "")
+            self.assertTrue(settings.NOTIFY_ENABLED)
+            self.assertIsNone(settings.NOTIFY_THREAD_ID)
+            self.assertFalse(settings.NOTIFY_ROUTE_BY_PROJECT)
             self.assertEqual(settings.AGENT_BACKEND, "agy")
             self.assertTrue(settings.AUTO_START_REMOTE_CONTROL)
             self.assertEqual(settings.PLAN_EXECUTE_MODE, "accept-edits")
@@ -62,6 +66,10 @@ class TestConfig(unittest.TestCase):
                     "AUTO_START_REMOTE_CONTROL": "false",
                     "REMOTE_CONTROL_INSTANCE_ID": "inst-99",
                     "REMOTE_CONTROL_NAME": "win-cli",
+                    "REMOTE_CONTROL_APP_INSTANCE_ID": "app-77",
+                    "NOTIFY_ENABLED": "false",
+                    "NOTIFY_THREAD_ID": "456",
+                    "NOTIFY_ROUTE_BY_PROJECT": "true",
                     "PLAN_EXECUTE_MODE": "auto",
                     "AGY_SETTINGS": '{"effort":"high"}',
                 },
@@ -73,6 +81,10 @@ class TestConfig(unittest.TestCase):
             self.assertFalse(custom_settings.AUTO_START_REMOTE_CONTROL)
             self.assertEqual(custom_settings.REMOTE_CONTROL_INSTANCE_ID, "inst-99")
             self.assertEqual(custom_settings.REMOTE_CONTROL_NAME, "win-cli")
+            self.assertEqual(custom_settings.REMOTE_CONTROL_APP_INSTANCE_ID, "app-77")
+            self.assertFalse(custom_settings.NOTIFY_ENABLED)
+            self.assertEqual(custom_settings.NOTIFY_THREAD_ID, 456)
+            self.assertTrue(custom_settings.NOTIFY_ROUTE_BY_PROJECT)
             self.assertEqual(custom_settings.PLAN_EXECUTE_MODE, "auto")
             self.assertEqual(custom_settings.AGY_SETTINGS, '{"effort":"high"}')
 
@@ -91,6 +103,9 @@ class TestConfig(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             env_file = Path(tmp) / "missing.env"
             with patch.dict(os.environ, {"OWNER_USER_ID": "not_an_int"}, clear=True):
+                with self.assertRaises(ValueError):
+                    load_settings(env_path=env_file)
+            with patch.dict(os.environ, {"NOTIFY_THREAD_ID": "not_an_int"}, clear=True):
                 with self.assertRaises(ValueError):
                     load_settings(env_path=env_file)
 

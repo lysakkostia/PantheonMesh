@@ -137,6 +137,7 @@ class TestAgyRunner(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(called_args.count("--add-dir"), 1)
         self.assertIn("--settings", called_args)
         self.assertIn('{"effort":"high"}', called_args)
+        self.assertEqual(mock_exec.call_args.kwargs["env"]["PANTHEONMESH_ORIGIN"], "telegram")
 
     async def test_run_prompt_error_and_timeout_kill(self) -> None:
         settings = _make_settings()
