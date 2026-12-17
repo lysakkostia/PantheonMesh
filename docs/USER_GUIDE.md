@@ -49,8 +49,9 @@
    - `REMOTE_CONTROL_APP_INSTANCE_ID=<id>` — для прямого посилання `🌐 Відкрити в Web` у сповіщеннях з Antigravity App;
    - `NOTIFY_THREAD_ID=<thread_id>` — ID конкретної теми для сповіщень (якщо порожньо — надходить у General);
    - `NOTIFY_ROUTE_BY_PROJECT=true` — автоматично маршрутизувати сповіщення у тему, прив'язану до відповідного проєкту (`/project`).
-2. Активуйте глобальний lifecycle-хук у `~/.gemini/config/hooks.json`:
+2. Створіть окрему тему-чергу (наприклад, `🔔 Черга`) або активуйте глобальний lifecycle-хук у `~/.gemini/config/hooks.json` (при запуску `python -m pantheonmesh` хук також синхронізується автоматично):
    ```powershell
+   .venv\Scripts\python.exe -m pantheonmesh.notify_hook --create-topic "🔔 Черга"
    .venv\Scripts\python.exe -m pantheonmesh.notify_hook --install-global
    ```
 3. Перевірте доставку в Telegram:

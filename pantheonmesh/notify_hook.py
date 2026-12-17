@@ -8,6 +8,7 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
+import socket
 import sqlite3
 import sys
 import urllib.error
@@ -25,13 +26,13 @@ ORIGIN_ENV_VAR = "PANTHEONMESH_ORIGIN"
 DEFAULT_HTTP_TIMEOUT = 5.0
 CONVERSATION_API_TIMEOUT = 1.5
 TELEGRAM_API_BASE = "https://api.telegram.org"
-MAX_PROMPT_SNIPPET = 180
-MAX_TITLE_SNIPPET = 120
+MAX_PROMPT_SNIPPET = 120
+MAX_TITLE_SNIPPET = 100
 
 _SURFACE_LABELS = {
-    "app": "Antigravity App",
-    "cli": "Antigravity CLI",
-    "ide": "Antigravity IDE",
+    "app": "App",
+    "cli": "CLI",
+    "ide": "IDE",
     "unknown": "Antigravity",
 }
 
@@ -68,7 +69,9 @@ def should_notify(
     if root_conv_id and conv_id and root_conv_id != conv_id:
         return False, "subagent"
 
-    event_name = str(payload.get("hookEventName") or "Stop").strip()
+    event_name = str(payload.get("hookEventName") or "").strip()
+    if not event_name:
+        return False, "missing_event"
     if event_name == "PreToolUse":
         tool_call = payload.get("toolCall")
         tool_name = str(tool_call.get("name") or "").strip() if isinstance(tool_call, dict) else ""
@@ -270,34 +273,39 @@ def format_notification_text(
     *,
     surface: str,
     title: str = "",
+    machine_name: str = "",
 ) -> str:
     """Format a compact plain-text Telegram notification for turn completion or input wait."""
     surface_label = _SURFACE_LABELS.get(surface, "Antigravity")
+    host = machine_name.strip() or socket.gethostname()
     project_name = _extract_project_name(payload)
     model_name = str(payload.get("modelName") or "").strip() or "auto"
     event_name = str(payload.get("hookEventName") or "Stop").strip()
     termination_reason = str(payload.get("terminationReason") or "").strip().upper()
 
     if event_name == "PreToolUse":
-        header = f"❓ {surface_label} чекає відповіді"
+        header = "❓ Чекає відповіді"
         body_hint = _extract_ask_question_snippet(payload) or str(payload.get("lastUserInput") or "")
     elif termination_reason == "ERROR":
-        header = f"❌ {surface_label} завершився з помилкою"
+        header = "❌ Помилка · чекає вводу"
         body_hint = str(payload.get("error") or payload.get("lastUserInput") or "")
     elif termination_reason and termination_reason != "NO_TOOL_CALL":
-        header = f"⏸️ {surface_label} зупинився ({termination_reason})"
+        header = f"⏸️ Зупинено ({termination_reason})"
         body_hint = str(payload.get("lastUserInput") or "")
     else:
-        header = f"✅ {surface_label} завершив хід і чекає вводу"
+        header = "✅ Готово · чекає вводу"
         body_hint = str(payload.get("lastUserInput") or "")
 
-    lines = [header, f"📁 Проєкт: {project_name}"]
-    if title.strip():
-        lines.append(f"💬 Чат: {_truncate(title, MAX_TITLE_SNIPPET)}")
-    if body_hint.strip():
-        label = "Питання" if event_name == "PreToolUse" else ("Помилка" if termination_reason == "ERROR" else "Задача")
-        lines.append(f"📝 {label}: {_truncate(body_hint, MAX_PROMPT_SNIPPET)}")
-    lines.append(f"🤖 Модель: {model_name}")
+    lines = [header, f"🖥️ {host} · {surface_label} · {project_name}"]
+    clean_title = title.strip()
+    if clean_title:
+        lines.append(f"💬 {_truncate(clean_title, MAX_TITLE_SNIPPET)}")
+    clean_hint = body_hint.strip()
+    if clean_hint and " ".join(clean_hint.split()) != " ".join(clean_title.split()):
+        prefix = "⚠️" if termination_reason == "ERROR" else "📝"
+        lines.append(f"{prefix} {_truncate(clean_hint, MAX_PROMPT_SNIPPET)}")
+    if model_name and model_name.lower() != "auto":
+        lines.append(f"🤖 {model_name}")
     return "\n".join(lines)
 
 
@@ -367,7 +375,12 @@ def handle_hook_payload(
         str(payload.get("transcriptPath") or "") if payload.get("transcriptPath") else None
     )
     title = fetch_conversation_title(conv_id, active_env)
-    text = format_notification_text(payload, surface=surface, title=title)
+    text = format_notification_text(
+        payload,
+        surface=surface,
+        title=title,
+        machine_name=socket.gethostname(),
+    )
     web_url = build_notification_url(surface, conv_id, settings)
     try:
         chat_id, thread_id = resolve_target_chat_and_thread(settings, payload)
@@ -474,16 +487,83 @@ def uninstall_hooks(target_path: Path) -> bool:
     return True
 
 
+def create_notify_topic(
+    settings: Settings,
+    name: str = "🔔 Черга",
+    timeout: float = DEFAULT_HTTP_TIMEOUT,
+) -> int:
+    """Create a dedicated Telegram supergroup forum topic for lifecycle notifications."""
+    if not settings.BOT_TOKEN or settings.ALLOWED_CHAT_ID is None:
+        raise ValueError("Для створення теми потрібні BOT_TOKEN та ALLOWED_CHAT_ID у .env.")
+    clean_name = name.strip() or "🔔 Черга"
+    endpoint = f"{TELEGRAM_API_BASE}/bot{settings.BOT_TOKEN}/createForumTopic"
+    req = urllib.request.Request(
+        endpoint,
+        data=json.dumps({"chat_id": settings.ALLOWED_CHAT_ID, "name": clean_name[:128]}).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+        parsed = json.loads(raw)
+    except (OSError, urllib.error.URLError, ValueError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"Не вдалося створити тему Telegram: {type(exc).__name__}") from exc
+
+    if not isinstance(parsed, dict) or not parsed.get("ok"):
+        desc = parsed.get("description") if isinstance(parsed, dict) else "невідома помилка"
+        raise RuntimeError(f"Telegram API відхилив створення теми: {desc}")
+
+    result = parsed.get("result")
+    thread_id = result.get("message_thread_id") if isinstance(result, dict) else None
+    if not isinstance(thread_id, int):
+        raise RuntimeError("Telegram API не повернув message_thread_id для створеної теми.")
+    return thread_id
+
+
+def ensure_notify_hook_installed(
+    settings: Settings,
+    *,
+    target_path: Path | None = None,
+    python_executable: Path | str | None = None,
+    project_root: Path | None = None,
+) -> Path | None:
+    """Idempotently ensure `pantheonmesh-notify` is installed in hooks.json for `agy` backend."""
+    if settings.AGENT_BACKEND.strip().lower() != "agy" or not settings.NOTIFY_ENABLED:
+        return None
+    hook_path = target_path or default_global_hooks_path()
+    expected_entry = build_hooks_entry(
+        python_executable=python_executable,
+        project_root=project_root,
+    )
+    try:
+        existing = _read_hooks_json(hook_path)
+    except (OSError, ValueError, json.JSONDecodeError):
+        existing = {}
+    if existing.get(HOOK_NAME) == expected_entry:
+        return hook_path
+    return install_hooks(
+        hook_path,
+        python_executable=python_executable,
+        project_root=project_root,
+    )
+
+
 def _run_hook_from_stdin() -> int:
-    payload: dict[str, object] = {}
+    payload: dict[str, object] | None = None
     try:
         raw = sys.stdin.read()
         if raw.strip():
             parsed = json.loads(raw)
-            if isinstance(parsed, dict):
+            if isinstance(parsed, dict) and parsed:
                 payload = parsed
     except (OSError, ValueError, json.JSONDecodeError):
-        payload = {}
+        payload = None
+
+    if payload is None:
+        sys.stdout.write("{}")
+        sys.stdout.flush()
+        return 0
 
     stdout_obj = build_hook_stdout(payload)
     try:
@@ -503,20 +583,27 @@ def _run_test_notify() -> int:
         sys.stderr.write("Помилка: заповніть BOT_TOKEN та ALLOWED_CHAT_ID або OWNER_USER_ID у .env.\n")
         return 1
 
+    conv_id = os.getenv("ANTIGRAVITY_CONVERSATION_ID", "").strip()
+    title = fetch_conversation_title(conv_id, os.environ) if conv_id else ""
     sample_payload: dict[str, object] = {
         "hookEventName": "Stop",
-        "conversationId": "",
+        "conversationId": conv_id,
         "transcriptPath": str(Path.home() / ".gemini" / "antigravity" / "brain" / "test" / "transcript.jsonl"),
         "cwd": str(PROJECT_ROOT),
         "modelName": settings.DEFAULT_MODEL,
-        "lastUserInput": "Тестове сповіщення PantheonMesh (REQ-FR-20)",
+        "lastUserInput": "Тестове сповіщення REQ-FR-20 (черга)",
         "terminationReason": "NO_TOOL_CALL",
         "fullyIdle": True,
     }
     chat_id, thread_id = resolve_target_chat_and_thread(settings, sample_payload)
     surface = detect_surface(str(sample_payload["transcriptPath"]))
-    text = format_notification_text(sample_payload, surface=surface)
-    web_url = build_notification_url(surface, "", settings)
+    text = format_notification_text(
+        sample_payload,
+        surface=surface,
+        title=title,
+        machine_name=socket.gethostname(),
+    )
+    web_url = build_notification_url(surface, conv_id, settings)
     ok = send_telegram_notification(
         settings,
         chat_id=chat_id,
@@ -555,6 +642,14 @@ def main(argv: list[str] | None = None) -> int:
         metavar="PATH",
         help="Remove hook from <PATH>/.agents/hooks.json.",
     )
+    mode.add_argument(
+        "--create-topic",
+        nargs="?",
+        const="🔔 Черга",
+        default=None,
+        metavar="NAME",
+        help="Create a Telegram supergroup forum topic for notifications and print NOTIFY_THREAD_ID.",
+    )
     mode.add_argument("--test-notify", action="store_true", help="Send a test notification to Telegram.")
 
     args = parser.parse_args(argv)
@@ -577,6 +672,14 @@ def main(argv: list[str] | None = None) -> int:
         removed = uninstall_hooks(target)
         msg = f"Хук `{HOOK_NAME}` видалено з {target}\n" if removed else f"Хук `{HOOK_NAME}` не знайдено у {target}\n"
         sys.stdout.write(msg)
+        return 0
+    if args.create_topic is not None:
+        try:
+            thread_id = create_notify_topic(load_settings(), name=args.create_topic)
+        except (ValueError, RuntimeError) as exc:
+            sys.stderr.write(f"Помилка: {exc}\n")
+            return 1
+        sys.stdout.write(f'Створено тему "{args.create_topic}" (NOTIFY_THREAD_ID={thread_id}).\n')
         return 0
     if args.test_notify:
         return _run_test_notify()

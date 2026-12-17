@@ -12,7 +12,7 @@ PantheonMesh is structured as a thin, resilient Python orchestration layer betwe
 
 | Module | Responsibility |
 |---|---|
-| [`pantheonmesh/__main__.py`](../pantheonmesh/__main__.py) | Entry point: logging setup, `BOT_TOKEN` validation, DB initialization, Remote Control auto-start, middleware/router wiring, `set_my_commands`, and polling loop. |
+| [`pantheonmesh/__main__.py`](../pantheonmesh/__main__.py) | Entry point: logging setup, `BOT_TOKEN` validation, DB initialization, Remote Control auto-start, lifecycle notify hook sync (`ensure_notify_hook_installed`), middleware/router wiring, `set_my_commands`, and polling loop. |
 | [`pantheonmesh/config.py`](../pantheonmesh/config.py) | Loads `.env` into immutable `Settings`, resolves `AGY_PATH`, `DATA_DIR`, `ALLOWED_ROOTS`, `ALLOWED_FILE_ROOTS`, and parses Go-style durations (`parse_duration_seconds`). |
 | [`pantheonmesh/security.py`](../pantheonmesh/security.py) | `AccessControlMiddleware`: enforces `SetupMode` (`/id`-only when `OWNER_USER_ID` is empty) or strict `OWNER_USER_ID` + `ALLOWED_CHAT_ID` whitelist. |
 | [`pantheonmesh/storage.py`](../pantheonmesh/storage.py) | Async-wrapped SQLite persistence (`data/pantheon.db`, auto-migrated from `hermes.db`) storing per-topic `TopicState` and `PendingPlan` keyed by `(chat_id, thread_id)`. |

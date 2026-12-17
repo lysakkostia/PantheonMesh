@@ -11,6 +11,7 @@ from aiogram.types import BotCommand, BotCommandScopeAllGroupChats, BotCommandSc
 
 from pantheonmesh.config import load_settings
 from pantheonmesh.handlers import create_router
+from pantheonmesh.notify_hook import ensure_notify_hook_installed
 from pantheonmesh.remote_control import ensure_remote_control_started
 from pantheonmesh.security import AccessControlMiddleware
 from pantheonmesh.storage import init_db
@@ -67,6 +68,18 @@ async def _run() -> int:
                 )
         except Exception as exc:
             logger.warning("Помилка автозапуску agy remote-control: %s", exc)
+
+    if settings.AGENT_BACKEND == "agy" and settings.NOTIFY_ENABLED:
+        try:
+            hook_path = await asyncio.to_thread(ensure_notify_hook_installed, settings)
+            if hook_path is not None:
+                logger.info(
+                    "Lifecycle notify hook активний: %s (thread_id=%s)",
+                    hook_path,
+                    settings.NOTIFY_THREAD_ID if settings.NOTIFY_THREAD_ID else "General",
+                )
+        except Exception as exc:
+            logger.warning("Помилка автоінсталяції lifecycle notify hook: %s", exc)
 
     bot = Bot(token=settings.BOT_TOKEN)
     dp = Dispatcher()

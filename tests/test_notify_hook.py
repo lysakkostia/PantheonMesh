@@ -132,6 +132,7 @@ class TestNotifyHook(unittest.TestCase):
             "toolCall": {"name": "run_command", "args": {}},
         }
         self.assertEqual(notify_hook.should_notify(other_tool, {}, settings), (False, "ignored_tool"))
+        self.assertEqual(notify_hook.should_notify({}, {}, settings), (False, "missing_event"))
 
     def test_build_notification_url_per_surface(self) -> None:
         settings = _make_settings(rc_cli_id="cli-1", rc_app_id="app-1")
@@ -212,9 +213,11 @@ class TestNotifyHook(unittest.TestCase):
             },
             surface="app",
             title="REQ-FR-20 Hook",
+            machine_name="KOSTIAKOMP",
         )
         self.assertIn("✅", stop_text)
-        self.assertIn("Antigravity App", stop_text)
+        self.assertIn("KOSTIAKOMP", stop_text)
+        self.assertIn("App", stop_text)
         self.assertIn("PantheonMesh", stop_text)
         self.assertIn("gemini-4-neon-high", stop_text)
         self.assertIn("REQ-FR-20 Hook", stop_text)
@@ -229,6 +232,7 @@ class TestNotifyHook(unittest.TestCase):
                 "error": "rate limit exceeded",
             },
             surface="cli",
+            machine_name="KOSTIAKOMP",
         )
         self.assertIn("❌", err_text)
         self.assertIn("rate limit exceeded", err_text)
@@ -244,6 +248,7 @@ class TestNotifyHook(unittest.TestCase):
                 },
             },
             surface="ide",
+            machine_name="KOSTIAKOMP",
         )
         self.assertIn("❓", ask_text)
         self.assertIn("Deploy to prod now?", ask_text)
@@ -370,12 +375,84 @@ class TestNotifyHook(unittest.TestCase):
             self.assertFalse(removed_second)
 
     def test_cli_main_fail_open_on_invalid_stdin(self) -> None:
-        fake_stdin = io.StringIO("not valid json")
-        fake_stdout = io.StringIO()
-        with patch("sys.stdin", fake_stdin), patch("sys.stdout", fake_stdout):
-            exit_code = notify_hook.main(["--hook"])
-        self.assertEqual(exit_code, 0)
-        self.assertEqual(json.loads(fake_stdout.getvalue()), {})
+        for raw_stdin in ("not valid json", "{}", "   "):
+            fake_stdin = io.StringIO(raw_stdin)
+            fake_stdout = io.StringIO()
+            with (
+                patch("sys.stdin", fake_stdin),
+                patch("sys.stdout", fake_stdout),
+                patch("urllib.request.urlopen") as mock_open,
+            ):
+                exit_code = notify_hook.main(["--hook"])
+            self.assertEqual(exit_code, 0)
+            self.assertEqual(json.loads(fake_stdout.getvalue()), {})
+            mock_open.assert_not_called()
+
+    def test_create_notify_topic_and_ensure_hook_installed(self) -> None:
+        settings = _make_settings()
+        fake_resp = MagicMock()
+        fake_resp.read.return_value = json.dumps(
+            {"ok": True, "result": {"message_thread_id": 777, "name": "🔔 Черга"}}
+        ).encode("utf-8")
+        fake_cm = MagicMock()
+        fake_cm.__enter__.return_value = fake_resp
+        fake_cm.__exit__.return_value = False
+
+        with patch("urllib.request.urlopen", return_value=fake_cm) as mock_open:
+            thread_id = notify_hook.create_notify_topic(settings, "🔔 Черга")
+        self.assertEqual(thread_id, 777)
+        req = mock_open.call_args.args[0]
+        self.assertTrue(req.full_url.endswith("/createForumTopic"))
+        self.assertEqual(json.loads(req.data.decode("utf-8"))["name"], "🔔 Черга")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            hooks_file = tmp_path / "hooks.json"
+            fake_py = tmp_path / ".venv" / "Scripts" / "python.exe"
+            fake_py.parent.mkdir(parents=True)
+            fake_py.write_text("", encoding="utf-8")
+
+            disabled = Settings(
+                BOT_TOKEN="x",
+                OWNER_USER_ID=1,
+                ALLOWED_CHAT_ID=-1001,
+                AGY_PATH=Path("C:/fake/agy.exe"),
+                DEFAULT_MODEL="m",
+                DEFAULT_MODE="",
+                AGY_TIMEOUT="15m",
+                MAX_PARALLEL=2,
+                DATA_DIR=tmp_path,
+                ALLOWED_ROOTS=(tmp_path,),
+                NOTIFY_ENABLED=False,
+            )
+            self.assertIsNone(
+                notify_hook.ensure_notify_hook_installed(
+                    disabled,
+                    target_path=hooks_file,
+                    python_executable=fake_py,
+                    project_root=tmp_path,
+                )
+            )
+            self.assertFalse(hooks_file.exists())
+
+            installed = notify_hook.ensure_notify_hook_installed(
+                settings,
+                target_path=hooks_file,
+                python_executable=fake_py,
+                project_root=tmp_path,
+            )
+            self.assertEqual(installed, hooks_file)
+            self.assertTrue(hooks_file.exists())
+
+            with patch("pantheonmesh.notify_hook.install_hooks") as mock_install:
+                second = notify_hook.ensure_notify_hook_installed(
+                    settings,
+                    target_path=hooks_file,
+                    python_executable=fake_py,
+                    project_root=tmp_path,
+                )
+            self.assertEqual(second, hooks_file)
+            mock_install.assert_not_called()
 
 
 if __name__ == "__main__":
