@@ -1,4 +1,4 @@
-"""HermesMesh — Automated 4-Stage SDD Gate Verification Script."""
+"""PantheonMesh — Automated 4-Stage SDD Gate Verification Script."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ def _run_step(label: str, args: list[str]) -> bool:
 
 
 def main() -> int:
-    print("=== HermesMesh SDD Gate Verification ===")
+    print("=== PantheonMesh SDD Gate Verification ===")
     steps = [
         ("[1/4] Running Unit Tests (unittest)...", [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"]),
         ("[2/4] Running Coding Convention & Security Lint...", [sys.executable, "scripts/lint_convention.py"]),

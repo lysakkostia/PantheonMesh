@@ -1,4 +1,4 @@
-"""Configuration loading for HermesMesh."""
+"""Configuration loading for PantheonMesh."""
 
 from __future__ import annotations
 
@@ -90,7 +90,7 @@ class Settings:
 
     @property
     def db_path(self) -> Path:
-        return self.DATA_DIR / "hermes.db"
+        return self.DATA_DIR / "pantheon.db"
 
 
 def load_settings(env_path: Path | None = None) -> Settings:

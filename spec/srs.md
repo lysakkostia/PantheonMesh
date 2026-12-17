@@ -1,11 +1,11 @@
 # Software Requirements Specification (SRS)
-## HermesMesh — Telegram-First Multi-Topic Orchestrator over Antigravity CLI
+## PantheonMesh — Telegram-First Multi-Topic Orchestrator over Antigravity CLI
 
-**Document Identifier:** `SRS-HERMESMESH-2026-V1`  
-**Document Version:** `1.0.0`  
+**Document Identifier:** `SRS-PANTHEONMESH-2026-V1`  
+**Document Version:** `1.1.0`  
 **Document Status:** Approved MVP Baseline + Tracked Roadmap (`SPEC-GATE-01`)  
 **Standard Compliance:** IEEE Std 830-1998 / ISO/IEC/IEEE 29148:2018  
-**Repository Path:** `HermesMesh/spec/srs.md`  
+**Repository Path:** `PantheonMesh/spec/srs.md`  
 **Date:** 2026-12-17
 
 ---
@@ -13,7 +13,7 @@
 ## 1. Introduction
 
 ### 1.1 Purpose
-This Software Requirements Specification (SRS) defines the normative requirements for **HermesMesh**: an asynchronous Telegram bot written in Python (`aiogram 3`) that maps Telegram supergroup forum topics to isolated working directories, selectable AI models, and persistent Antigravity CLI (`agy`) conversations. This document serves as the **Single Source of Truth (SSOT)** for implementation, automated verification, and SDD gate auditing.
+This Software Requirements Specification (SRS) defines the normative requirements for **PantheonMesh** (formerly `HermesMesh`): an asynchronous Telegram bot written in Python (`aiogram 3`) that maps Telegram supergroup forum topics to isolated working directories, selectable AI models, specialized agent personas, and persistent Antigravity CLI (`agy`) conversations. This document serves as the **Single Source of Truth (SSOT)** for implementation, automated verification, and SDD gate auditing.
 
 ### 1.2 Scope & Roadmap Boundaries
 
@@ -34,10 +34,11 @@ This Software Requirements Specification (SRS) defines the normative requirement
 4. Dual-repo Git + Google Drive synchronization (`REQ-FR-14`).
 5. Life assistant media workflows: Turkish receipt parsing, product photo catalog, and personal `.md` trackers (`REQ-FR-15`).
 6. Token optimization, per-topic context policies (`ephemeral` / `auto` / `sticky`), and deterministic PC-side hooks (`REQ-FR-16`).
-7. Programmatic forum topic provisioning (`create_forum_topic`) & per-topic rule profiles (e.g. `Ration.md`, `context_policy`) (`REQ-FR-17`).
+7. Programmatic forum topic provisioning (`create_forum_topic`) & per-topic rule profiles (e.g. `Ration.md`, `context_policy`, silent notes mode) (`REQ-FR-17`).
+8. Pantheon specialized god personas (`AgentProfile`) and optional multi-avatar Telegram `PersonaBot` delivery (`REQ-FR-18`).
 
 ### 1.3 Definitions, Acronyms, and Ubiquitous Language
-All domain concepts (`TopicState`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `WorkerNode`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
+All domain concepts (`TopicState`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `AgentProfile`, `PersonaBot`, `WorkerNode`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
 
 ### 1.4 Specification-Driven Development (SDD) Protocol
 Development follows the four-phase SDD loop documented in [`docs/CODING_CONVENTION.md`](../docs/CODING_CONVENTION.md) and enforced by [`scripts/gate_verify.py`](../scripts/gate_verify.py):
@@ -52,14 +53,14 @@ Development follows the four-phase SDD loop documented in [`docs/CODING_CONVENTI
 ## 2. Overall Description
 
 ### 2.1 Product Perspective
-HermesMesh runs as a local long-polling Telegram bot daemon on the host workstation, delegating prompts to `agy.exe` via `asyncio.create_subprocess_exec`.
+PantheonMesh runs as a local long-polling Telegram bot daemon on the host workstation, delegating prompts to `agy.exe` via `asyncio.create_subprocess_exec`.
 
 ```text
 [ Telegram iOS / Desktop (Supergroup Topics) ]
                      │  Bot API (Long Polling)
                      ▼
 ┌──────────────────────────────────────────────────────────┐
-│ HermesMesh Bot (Python 3.14 + aiogram 3)                 │
+│ PantheonMesh Bot (Python 3.14 + aiogram 3)               │
 │                                                          │
 │  ┌───────────────────────┐   ┌────────────────────────┐  │
 │  │ AccessControl         │──▶│ Command & Prompt       │  │
@@ -68,7 +69,7 @@ HermesMesh runs as a local long-polling Telegram bot daemon on the host workstat
 │                                         │                │
 │  ┌───────────────────────┐   ┌──────────▼─────────────┐  │
 │  │ TopicState Store      │◀──│ Agy Subprocess Runner  │  │
-│  │ (SQLite hermes.db)    │   │ (Locks + Semaphore)    │  │
+│  │ (SQLite pantheon.db)  │   │ (Locks + Semaphore)    │  │
 │  └───────────────────────┘   └──────────┬─────────────┘  │
 └─────────────────────────────────────────┼────────────────┘
                                           ▼  create_subprocess_exec
@@ -101,7 +102,7 @@ HermesMesh runs as a local long-polling Telegram bot daemon on the host workstat
   4. `/id` shall reply in the originating topic with `user_id`, `chat_id`, normalized `thread_id`, and `topic_title` (if present).
 
 #### REQ-FR-02: Per-Topic Isolated State Persistence
-* **Description**: The system shall persist independent configuration and conversation state for each `(chat_id, thread_id)` pair in SQLite (`data/hermes.db`).
+* **Description**: The system shall persist independent configuration and conversation state for each `(chat_id, thread_id)` pair in SQLite (`data/pantheon.db`, auto-migrated from legacy `data/hermes.db` if present).
 * **Acceptance Criteria**:
   1. `None` thread IDs (General topic or private chat) shall be normalized to `0`.
   2. First access to an unknown `(chat_id, thread_id)` shall create a default row with `project_path = DATA_DIR/topics/<chat_id>_<thread_id>`, create that directory on disk, and apply `DEFAULT_MODEL` and `DEFAULT_MODE`.
@@ -147,8 +148,8 @@ HermesMesh runs as a local long-polling Telegram bot daemon on the host workstat
 #### REQ-FR-08: Fail-Fast Configuration & Startup Lifecycle
 * **Description**: The system shall load `.env` settings without requiring `BOT_TOKEN` at import time, validate `BOT_TOKEN` on CLI startup, and register bot commands in Telegram.
 * **Acceptance Criteria**:
-  1. Importing `hermesmesh.config`, `hermesmesh.agy_runner`, `hermesmesh.storage`, or `hermesmesh.handlers` without `.env` shall succeed cleanly.
-  2. Executing `python -m hermesmesh` with an empty `BOT_TOKEN` shall print a clear Ukrainian error to `stderr` and exit with code `1`.
+  1. Importing `pantheonmesh.config`, `pantheonmesh.agy_runner`, `pantheonmesh.storage`, or `pantheonmesh.handlers` without `.env` shall succeed cleanly.
+  2. Executing `python -m pantheonmesh` with an empty `BOT_TOKEN` shall print a clear Ukrainian error to `stderr` and exit with code `1`.
   3. `parse_duration_seconds` shall convert Go-style durations (`15m`, `60s`, `1h30m`, `500ms`) into seconds and fall back to `900.0` on invalid input.
 
 #### REQ-FR-09: Hybrid Telegram + Antigravity Remote Control Web Handoff
@@ -158,7 +159,7 @@ HermesMesh runs as a local long-polling Telegram bot daemon on the host workstat
   2. `build_remote_url(conversation_id, instance_id)` shall build `https://antigravity.google.com/r/<instance_id>?p=c%2F<conversation_id>` when both are set, falling back to `https://antigravity.google.com`.
   3. `/web` shall report the topic's `conversation_id`, live `agy remote-control status` (daemon registration/running state & instance name), single-writer sequential turn guidance, and an inline URL button `🌐 Відкрити в Web`.
   4. Successful `handle_prompt` replies (and `/status` when `conversation_id` is non-empty) shall attach the `🌐 Відкрити в Web` inline URL button for 1-tap handoff to Antigravity Remote Control.
-  5. At bot startup, when `AGENT_BACKEND == "agy"` and `AUTO_START_REMOTE_CONTROL` is true, HermesMesh shall check `agy remote-control status` and, if not running, invoke `agy remote-control start --name <REMOTE_CONTROL_NAME> --session` (idempotently, without blocking startup on errors, and skipped for non-Antigravity backends).
+  5. At bot startup, when `AGENT_BACKEND == "agy"` and `AUTO_START_REMOTE_CONTROL` is true, PantheonMesh shall check `agy remote-control status` and, if not running, invoke `agy remote-control start --name <REMOTE_CONTROL_NAME> --session` (idempotently, without blocking startup on errors, and skipped for non-Antigravity backends).
 
 #### REQ-FR-12: Outbound Whitelisted File & Photo Delivery Bridge
 * **Description**: The system shall allow locating and sending photos and documents from whitelisted user/workspace directories to Telegram via direct `/send` commands or structured directives in `agy` responses.
@@ -186,13 +187,20 @@ HermesMesh runs as a local long-polling Telegram bot daemon on the host workstat
   2. Per-topic rule profiles persist `context_policy` (`ephemeral`/`auto`/`sticky`), `project_path`, `model`, `mode`, and attached `context_files` (e.g., `Ration.md`, `shopping.md`), injected automatically when prompts run in that topic.
   3. **Silent / Notes-Only Topic Mode (`bot_enabled = False`)**: A topic may be provisioned as bot-free (e.g. `/topic create <name> --silent`) or toggled via `/mute` / `/unmute`, causing the bot to silently ignore all messages and perform zero actions in that thread until explicitly re-enabled.
 
+#### REQ-FR-18: Pantheon Agent Profiles & Multi-Avatar Persona Bots (Planned)
+* **Description**: The system shall support named specialized agent personas ("god" profiles such as `zeus`, `athena`, `demeter`, `hermes`) that run inside a single unified PantheonMesh process and optionally post through dedicated Telegram bot tokens for distinct avatars and display names.
+* **Planned Acceptance Criteria**:
+  1. `AgentProfile` definitions bundle `name`, `display_badge`, `model`, `mode`, `context_policy`, `system_prompt`, and `context_files`.
+  2. Topics can bind a default persona via `/agent <name>` or invoke one ad-hoc via `@<name> <prompt>` prefix.
+  3. **Optional Multi-Avatar Delivery**: When a persona's optional Telegram token (e.g., `BOT_TOKEN_ZEUS`, `BOT_TOKEN_ATHENA`, `BOT_TOKEN_DEMETER`) is configured in `.env` and added to the supergroup, PantheonMesh sends that persona's replies via its dedicated `Bot` instance (showing its own Telegram avatar and display name) while sharing one SQLite store and concurrency lock; personas without a separate token gracefully fall back to the primary bot with a profile header badge.
+
 ---
 
 ### 3.3 Non-Functional Requirements
 
 #### REQ-NFR-01: Security & Zero Shell Injection
 * **Acceptance Criteria**:
-  1. All subprocess invocations in `hermesmesh/` shall use `asyncio.create_subprocess_exec` with argument lists; `shell=True` and `create_subprocess_shell` are prohibited.
+  1. All subprocess invocations in `pantheonmesh/` shall use `asyncio.create_subprocess_exec` with argument lists; `shell=True` and `create_subprocess_shell` are prohibited.
   2. `--dangerously-skip-permissions` shall never be passed by default.
   3. `.env`, `.venv/`, and `data/` shall remain gitignored, and `BOT_TOKEN` shall never be logged or echoed.
 

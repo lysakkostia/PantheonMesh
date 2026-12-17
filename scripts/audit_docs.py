@@ -1,4 +1,4 @@
-"""HermesMesh — Documentation Links & Command Registration Auditor."""
+"""PantheonMesh — Documentation Links & Command Registration Auditor."""
 
 from __future__ import annotations
 
@@ -40,20 +40,20 @@ def run_documentation_audit() -> tuple[bool, int, list[str]]:
                 rel = md_file.relative_to(ROOT_DIR).as_posix()
                 errors.append(f"{rel}: broken relative link -> {raw_target}")
 
-    handlers_text = (ROOT_DIR / "hermesmesh" / "handlers.py").read_text(encoding="utf-8")
+    handlers_text = (ROOT_DIR / "pantheonmesh" / "handlers.py").read_text(encoding="utf-8")
     readme_text = (ROOT_DIR / "README.md").read_text(encoding="utf-8")
     for cmd in REQUIRED_COMMANDS:
         if f"/{cmd}" not in readme_text:
             errors.append(f"README.md missing documented command `/{cmd}`.")
         if f'"{cmd}"' not in handlers_text:
-            errors.append(f"hermesmesh/handlers.py missing handler registration for `/{cmd}`.")
+            errors.append(f"pantheonmesh/handlers.py missing handler registration for `/{cmd}`.")
 
     return len(errors) == 0, checked_links, errors
 
 
 def main() -> int:
     passed, checked_links, errors = run_documentation_audit()
-    print(f"=== HermesMesh Documentation Audit ({checked_links} local links, {len(REQUIRED_COMMANDS)} commands) ===")
+    print(f"=== PantheonMesh Documentation Audit ({checked_links} local links, {len(REQUIRED_COMMANDS)} commands) ===")
     for err in errors:
         print(f"ERROR: {err}", file=sys.stderr)
     if not passed:

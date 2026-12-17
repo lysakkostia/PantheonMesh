@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from hermesmesh.config import Settings
+from pantheonmesh.config import Settings
 
 REMOTE_BASE_URL = "https://antigravity.google.com"
 _PAREN_SUFFIX_RE = re.compile(r"\s*\(.*\)\s*$")

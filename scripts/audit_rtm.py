@@ -1,4 +1,4 @@
-"""HermesMesh — Automated Requirements Traceability Matrix (RTM) Auditor."""
+"""PantheonMesh — Automated Requirements Traceability Matrix (RTM) Auditor."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 REQ_PATTERN = re.compile(r"REQ-(?:FR|NFR)-\d{2}")
-PATH_REF_PATTERN = re.compile(r"(?:hermesmesh|tests|docs|scripts|spec)/[A-Za-z0-9_./-]+\.(?:py|md)")
+PATH_REF_PATTERN = re.compile(r"(?:pantheonmesh|tests|docs|scripts|spec)/[A-Za-z0-9_./-]+\.(?:py|md)")
 ROOT_DOC_PATTERN = re.compile(r"\bREADME\.md\b")
 ALLOWED_STATUSES = ("VERIFIED (PASS)", "PLANNED")
 
@@ -78,7 +78,7 @@ def run_rtm_audit() -> tuple[bool, dict[str, int], list[str]]:
 
 def main() -> int:
     passed, summary, errors = run_rtm_audit()
-    print("=== HermesMesh Automated RTM Audit ===")
+    print("=== PantheonMesh Automated RTM Audit ===")
     print(
         f"SRS Requirements: {summary['srs_requirements']} | RTM Mapped: {summary['rtm_requirements']} | "
         f"Rows: {summary['rows_checked']} | Test Suites: {summary['test_suites']} | "

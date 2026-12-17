@@ -8,7 +8,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from hermesmesh.config import Settings, parse_duration_seconds
+from pantheonmesh.config import Settings, parse_duration_seconds
 
 _MODELS_CACHE_TTL = 600.0
 _models_cache: tuple[str, float, list[tuple[str, str]]] | None = None

@@ -1,4 +1,4 @@
-"""Unit tests for hermesmesh.agy_runner."""
+"""Unit tests for pantheonmesh.agy_runner."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from hermesmesh import agy_runner
-from hermesmesh.config import Settings
+from pantheonmesh import agy_runner
+from pantheonmesh.config import Settings
 
 
 def _make_settings() -> Settings:

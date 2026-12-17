@@ -1,4 +1,4 @@
-"""Unit tests for hermesmesh.remote_control."""
+"""Unit tests for pantheonmesh.remote_control."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-from hermesmesh.config import Settings
-from hermesmesh.remote_control import (
+from pantheonmesh.config import Settings
+from pantheonmesh.remote_control import (
     REMOTE_BASE_URL,
     build_remote_url,
     build_web_button_markup,
@@ -95,7 +95,7 @@ class TestRemoteControl(unittest.IsolatedAsyncioTestCase):
         )
         with (
             patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=not_reg_proc)),
-            patch("hermesmesh.remote_control._is_remote_control_serve_running", new=AsyncMock(return_value=False)),
+            patch("pantheonmesh.remote_control._is_remote_control_serve_running", new=AsyncMock(return_value=False)),
         ):
             status_unreg = await get_remote_control_status(settings)
         self.assertFalse(status_unreg.registered)
@@ -108,7 +108,7 @@ class TestRemoteControl(unittest.IsolatedAsyncioTestCase):
         )
         with (
             patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=session_proc)),
-            patch("hermesmesh.remote_control._is_remote_control_serve_running", new=AsyncMock(return_value=True)),
+            patch("pantheonmesh.remote_control._is_remote_control_serve_running", new=AsyncMock(return_value=True)),
         ):
             status_session = await get_remote_control_status(settings)
         self.assertTrue(status_session.registered)
@@ -169,7 +169,7 @@ class TestRemoteControl(unittest.IsolatedAsyncioTestCase):
                     "asyncio.create_subprocess_exec",
                     new=AsyncMock(side_effect=[not_reg, start_ok, now_running]),
                 ) as mock_exec,
-                patch("hermesmesh.remote_control._is_remote_control_serve_running", new=AsyncMock(return_value=False)),
+                patch("pantheonmesh.remote_control._is_remote_control_serve_running", new=AsyncMock(return_value=False)),
             ):
                 res_started = await ensure_remote_control_started(agy_settings)
             self.assertIsNotNone(res_started)

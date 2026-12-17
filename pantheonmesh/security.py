@@ -1,4 +1,4 @@
-"""Access-control middleware for HermesMesh."""
+"""Access-control middleware for PantheonMesh."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any, Awaitable, Callable
 from aiogram import BaseMiddleware
 from aiogram.types import CallbackQuery, Message, TelegramObject
 
-from hermesmesh.config import Settings
+from pantheonmesh.config import Settings
 
 logger = logging.getLogger(__name__)
 

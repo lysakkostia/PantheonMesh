@@ -1,4 +1,4 @@
-"""Unit tests for hermesmesh.storage."""
+"""Unit tests for pantheonmesh.storage."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from hermesmesh.config import Settings
-from hermesmesh.storage import get_topic, init_db, list_topics, normalize_thread_id, update_topic
+from pantheonmesh.config import Settings
+from pantheonmesh.storage import get_topic, init_db, list_topics, normalize_thread_id, update_topic
 
 
 def _make_settings(data_dir: Path) -> Settings:
@@ -57,6 +57,40 @@ class TestStorage(unittest.IsolatedAsyncioTestCase):
 
             with self.assertRaises(ValueError):
                 await update_topic(settings, -100999, None, unknown_col="bad")
+
+    async def test_legacy_hermes_db_migration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            legacy_settings = _make_settings(data_dir)
+            # Simulate pre-rebrand DB at hermes.db
+            import sqlite3
+            from contextlib import closing
+
+            with closing(sqlite3.connect(data_dir / "hermes.db")) as conn, conn:
+                conn.execute(
+                    """
+                    CREATE TABLE topics (
+                        chat_id INTEGER NOT NULL,
+                        thread_id INTEGER NOT NULL,
+                        title TEXT NOT NULL DEFAULT '',
+                        project_path TEXT NOT NULL,
+                        model TEXT NOT NULL,
+                        mode TEXT NOT NULL DEFAULT '',
+                        conversation_id TEXT NOT NULL DEFAULT '',
+                        updated_at TEXT NOT NULL,
+                        PRIMARY KEY (chat_id, thread_id)
+                    )
+                    """
+                )
+                conn.execute(
+                    "INSERT INTO topics VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (-100999, 7, "botsetup", str(data_dir / "topics" / "t7"), "gemini-4-hydrogen-medium", "", "c1", "2026-12-17"),
+                )
+
+            await init_db(legacy_settings)
+            self.assertTrue((data_dir / "pantheon.db").exists())
+            migrated = await get_topic(legacy_settings, -100999, 7)
+            self.assertEqual(migrated.conversation_id, "c1")
 
 
 if __name__ == "__main__":

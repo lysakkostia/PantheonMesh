@@ -1,6 +1,6 @@
-# HermesMesh
+# PantheonMesh
 
-Telegram-бот на **Python + aiogram 3** для керування **Antigravity CLI (`agy`)** з розмежуванням по темах супергрупи (кожна тема = окремий проєкт, модель і сесія).
+Telegram-бот на **Python + aiogram 3** для керування **Antigravity CLI (`agy`)** з розмежуванням по темах супергрупи (кожна тема = окремий проєкт, модель, профіль агента та сесія).
 
 ## Вимоги
 - Windows із встановленим Antigravity CLI (`agy.exe`)
@@ -23,7 +23,7 @@ C:\Python314\python.exe -m venv .venv
    ```
 5. Запустіть бота:
    ```powershell
-   .venv\Scripts\python.exe -m hermesmesh
+   .venv\Scripts\python.exe -m pantheonmesh
    ```
 6. Надішліть `/id` у будь-якій темі супергрупи — скопіюйте `user_id` у `OWNER_USER_ID` та `chat_id` у `ALLOWED_CHAT_ID` у файлі `.env`, після чого перезапустіть бота.
 7. Спробуйте в темі `/model`, виберіть модель і напишіть задачу. Для прив'язки теми до репозиторію використовуйте `/project S:\programiren\<репозиторій>`.
@@ -41,7 +41,7 @@ C:\Python314\python.exe -m venv .venv
 
 ## SDD Документація та контроль якості (Gate)
 Проєкт ведеться за методологією **Specification-Driven Development (SDD)** (приватні локальні файли агентських процесів `GEMINI.md` та `.agents/` винесено в `.gitignore`):
-- [spec/srs.md](spec/srs.md) — специфікація вимог (`SRS-HERMESMESH-2026-V1`, MVP + Roadmap)
+- [spec/srs.md](spec/srs.md) — специфікація вимог (`SRS-PANTHEONMESH-2026-V1`, MVP + Roadmap)
 - [spec/glossary.md](spec/glossary.md) — словник доменних термінів
 - [spec/traceability_matrix.md](spec/traceability_matrix.md) — двостороння матриця трасування вимог (RTM)
 - [docs/CODING_CONVENTION.md](docs/CODING_CONVENTION.md) — стандарти Python-коду та безпеки

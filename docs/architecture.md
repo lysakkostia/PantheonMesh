@@ -1,6 +1,6 @@
-# Architecture Overview — HermesMesh
+# Architecture Overview — PantheonMesh
 
-**Document Identifier:** `ARCH-HERMESMESH-2026-V1`  
+**Document Identifier:** `ARCH-PANTHEONMESH-2026-V1`  
 **Associated SRS:** [`spec/srs.md`](../spec/srs.md)  
 **Date:** 2026-12-17
 
@@ -8,22 +8,22 @@
 
 ## 1. Component Architecture
 
-HermesMesh is structured as a thin, resilient Python orchestration layer between the Telegram Bot API and Antigravity CLI (`agy`):
+PantheonMesh is structured as a thin, resilient Python orchestration layer between the Telegram Bot API and Antigravity CLI (`agy`):
 
 | Module | Responsibility |
 |---|---|
-| [`hermesmesh/__main__.py`](../hermesmesh/__main__.py) | Entry point: logging setup, `BOT_TOKEN` validation, DB initialization, middleware/router wiring, `set_my_commands`, and polling loop. |
-| [`hermesmesh/config.py`](../hermesmesh/config.py) | Loads `.env` into immutable `Settings`, resolves `AGY_PATH`, `DATA_DIR`, `ALLOWED_ROOTS`, and parses Go-style durations (`parse_duration_seconds`). |
-| [`hermesmesh/security.py`](../hermesmesh/security.py) | `AccessControlMiddleware`: enforces `SetupMode` (`/id`-only when `OWNER_USER_ID` is empty) or strict `OWNER_USER_ID` + `ALLOWED_CHAT_ID` whitelist. |
-| [`hermesmesh/storage.py`](../hermesmesh/storage.py) | Async-wrapped SQLite persistence (`data/hermes.db`) storing per-topic `TopicState` keyed by `(chat_id, thread_id)`. |
-| [`hermesmesh/agy_runner.py`](../hermesmesh/agy_runner.py) | Subprocess wrapper for `agy models` (600s cache) and `agy -p --output-format json --conversation`, enforcing per-topic locks, `MAX_PARALLEL` semaphore, `--add-dir`, and kill-on-timeout. |
-| [`hermesmesh/file_bridge.py`](../hermesmesh/file_bridge.py) | Whitelisted outbound media/file bridge: parses `[SEND_PHOTO]`/`[SEND_FILE]` directives, searches `ALLOWED_FILE_ROOTS`, and enforces path + Telegram size limits. |
-| [`hermesmesh/remote_control.py`](../hermesmesh/remote_control.py) | Checks `agy remote-control status` and builds `https://antigravity.google.com` handoff links (`🌐 Відкрити в Web`) for topic `ConversationId`s. |
-| [`hermesmesh/handlers.py`](../hermesmesh/handlers.py) | `aiogram` router handling `/id`, `/start`, `/help`, `/status`, `/model`, `/mode`, `/project`, `/send`, `/web`, `/new`, and prompt execution with `answer.md` export and media attachments. |
+| [`pantheonmesh/__main__.py`](../pantheonmesh/__main__.py) | Entry point: logging setup, `BOT_TOKEN` validation, DB initialization, Remote Control auto-start, middleware/router wiring, `set_my_commands`, and polling loop. |
+| [`pantheonmesh/config.py`](../pantheonmesh/config.py) | Loads `.env` into immutable `Settings`, resolves `AGY_PATH`, `DATA_DIR`, `ALLOWED_ROOTS`, `ALLOWED_FILE_ROOTS`, and parses Go-style durations (`parse_duration_seconds`). |
+| [`pantheonmesh/security.py`](../pantheonmesh/security.py) | `AccessControlMiddleware`: enforces `SetupMode` (`/id`-only when `OWNER_USER_ID` is empty) or strict `OWNER_USER_ID` + `ALLOWED_CHAT_ID` whitelist. |
+| [`pantheonmesh/storage.py`](../pantheonmesh/storage.py) | Async-wrapped SQLite persistence (`data/pantheon.db`, auto-migrated from `hermes.db`) storing per-topic `TopicState` keyed by `(chat_id, thread_id)`. |
+| [`pantheonmesh/agy_runner.py`](../pantheonmesh/agy_runner.py) | Subprocess wrapper for `agy models` (600s cache) and `agy -p --output-format json --conversation`, enforcing per-topic locks, `MAX_PARALLEL` semaphore, `--add-dir`, and kill-on-timeout. |
+| [`pantheonmesh/file_bridge.py`](../pantheonmesh/file_bridge.py) | Whitelisted outbound media/file bridge: parses `[SEND_PHOTO]`/`[SEND_FILE]` directives, searches `ALLOWED_FILE_ROOTS`, and enforces path + Telegram size limits. |
+| [`pantheonmesh/remote_control.py`](../pantheonmesh/remote_control.py) | Checks `agy remote-control status` / live `serve` process, auto-starts `--session` daemon for `agy` backend, and builds `https://antigravity.google.com` handoff links (`🌐 Відкрити в Web`). |
+| [`pantheonmesh/handlers.py`](../pantheonmesh/handlers.py) | `aiogram` router handling `/id`, `/start`, `/help`, `/status`, `/model`, `/mode`, `/project`, `/send`, `/web`, `/new`, and prompt execution with `answer.md` export and media attachments. |
 
 ---
 
-## 2. Persistence Schema (`data/hermes.db`)
+## 2. Persistence Schema (`data/pantheon.db`)
 
 Table `topics`:
 ```sql
@@ -61,7 +61,8 @@ CREATE TABLE IF NOT EXISTS topics (
 
 ---
 
-## 5. Planned Extensions (`REQ-FR-09` .. `REQ-FR-14`)
+## 5. Planned Extensions (`REQ-FR-10`, `REQ-FR-11`, `REQ-FR-13` .. `REQ-FR-18`)
 
-* **Hybrid Telegram + Remote Control (`REQ-FR-09`)**: Running `agy remote-control start --name "win-cli"` alongside HermesMesh exposes the exact same CLI `conversation_id` on `https://antigravity.google.com`, allowing seamless handoff from Telegram topics to full Web UI diff/plan review and back.
+* **Hybrid Telegram + Remote Control (`REQ-FR-09`, active)**: Running `agy remote-control start --name "<hostname>-cli" --session` alongside PantheonMesh exposes the exact same CLI `conversation_id` on `https://antigravity.google.com`, allowing seamless handoff from Telegram topics to full Web UI diff/plan review and back.
 * **Multi-Host Workers (`REQ-FR-13`)**: Future worker split assigns always-on background routines to `@mac` and heavy local builds to `@win`, coordinated by host leases and dual-repo Git + Google Drive sync (`REQ-FR-14`).
+* **Pantheon Multi-Avatar Personas (`REQ-FR-18`)**: Optional per-god Telegram bot tokens allow Zeus, Athena, Demeter, and Hermes personas to appear with distinct avatars and names in the same supergroup while sharing one backend process and database.

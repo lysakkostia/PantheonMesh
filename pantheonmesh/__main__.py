@@ -1,4 +1,4 @@
-"""Entry point for `python -m hermesmesh`."""
+"""Entry point for `python -m pantheonmesh`."""
 
 from __future__ import annotations
 
@@ -9,11 +9,11 @@ import sys
 from aiogram import Bot, Dispatcher
 from aiogram.types import BotCommand, BotCommandScopeAllGroupChats, BotCommandScopeChat
 
-from hermesmesh.config import load_settings
-from hermesmesh.handlers import create_router
-from hermesmesh.remote_control import ensure_remote_control_started
-from hermesmesh.security import AccessControlMiddleware
-from hermesmesh.storage import init_db
+from pantheonmesh.config import load_settings
+from pantheonmesh.handlers import create_router
+from pantheonmesh.remote_control import ensure_remote_control_started
+from pantheonmesh.security import AccessControlMiddleware
+from pantheonmesh.storage import init_db
 
 BOT_COMMANDS = [
     BotCommand(command="id", description="Показати user_id, chat_id і thread_id"),
@@ -33,7 +33,7 @@ async def _run() -> int:
         level=logging.INFO,
         format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
     )
-    logger = logging.getLogger("hermesmesh")
+    logger = logging.getLogger("pantheonmesh")
 
     settings = load_settings()
     if not settings.BOT_TOKEN:
@@ -81,7 +81,7 @@ async def _run() -> int:
             await bot.set_my_commands(BOT_COMMANDS, scope=BotCommandScopeChat(chat_id=settings.ALLOWED_CHAT_ID))
         except Exception as exc:
             logger.warning("Не вдалося зареєструвати команди для ALLOWED_CHAT_ID: %s", exc)
-    logger.info("HermesMesh запущено. Модель за замовчуванням: %s", settings.DEFAULT_MODEL)
+    logger.info("PantheonMesh запущено. Модель за замовчуванням: %s", settings.DEFAULT_MODEL)
 
     try:
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
@@ -91,7 +91,7 @@ async def _run() -> int:
 
 
 def main() -> None:
-    """Run the HermesMesh Telegram bot CLI entry point."""
+    """Run the PantheonMesh Telegram bot CLI entry point."""
     try:
         exit_code = asyncio.run(_run())
     except KeyboardInterrupt:

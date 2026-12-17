@@ -1,1 +1,1 @@
-"""Automated unit tests for HermesMesh."""
+"""Automated unit tests for PantheonMesh."""

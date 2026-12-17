@@ -1,4 +1,4 @@
-"""Unit tests for hermesmesh.security."""
+"""Unit tests for pantheonmesh.security."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from aiogram.types import CallbackQuery, Chat, Message, User
 
-from hermesmesh.config import Settings
-from hermesmesh.security import AccessControlMiddleware
+from pantheonmesh.config import Settings
+from pantheonmesh.security import AccessControlMiddleware
 
 
 def _make_settings(owner_id: int | None, allowed_chat_id: int | None) -> Settings:

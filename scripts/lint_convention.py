@@ -1,4 +1,4 @@
-"""HermesMesh — Python Coding Convention, Security & Docstring Linter."""
+"""PantheonMesh — Python Coding Convention, Security & Docstring Linter."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-SCAN_DIRS = ("hermesmesh", "tests", "scripts")
+SCAN_DIRS = ("pantheonmesh", "tests", "scripts")
 SHELL_PATTERN = re.compile(r"\bcreate_subprocess_shell\b|\bshell\s*=\s*True\b")
 
 
@@ -26,7 +26,7 @@ def collect_python_files() -> list[Path]:
 def lint_file(file_path: Path) -> tuple[list[str], list[str]]:
     """Audit a single Python file for syntax, PEP 8 whitespace, security, and docstrings."""
     rel = file_path.relative_to(ROOT_DIR).as_posix()
-    is_pkg = rel.startswith("hermesmesh/")
+    is_pkg = rel.startswith("pantheonmesh/")
     content = file_path.read_text(encoding="utf-8")
     lines = content.splitlines()
 
@@ -79,7 +79,7 @@ def run_convention_lint() -> tuple[bool, int, list[str], list[str]]:
 
 def main() -> int:
     passed, count, errors, warnings = run_convention_lint()
-    print(f"=== HermesMesh Convention Lint ({count} Python files) ===")
+    print(f"=== PantheonMesh Convention Lint ({count} Python files) ===")
     for err in errors:
         print(f"ERROR: {err}", file=sys.stderr)
     for warn in warnings:

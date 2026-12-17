@@ -1,6 +1,6 @@
-# Coding Convention — HermesMesh
+# Coding Convention — PantheonMesh
 
-**Document Identifier:** `CONV-HERMESMESH-2026-V1`  
+**Document Identifier:** `CONV-PANTHEONMESH-2026-V1`  
 **Technology Stack:** Python 3.14 (`C:\Python314\python.exe`), `aiogram 3`, `python-dotenv`, Stdlib `sqlite3`, `asyncio`, `unittest`  
 **Baseline Reference:** PEP 8 + [`spec/srs.md`](../spec/srs.md)  
 **Status:** Active / Enforced by [`scripts/lint_convention.py`](../scripts/lint_convention.py)
@@ -42,7 +42,7 @@ All identifiers align with [`spec/glossary.md`](../spec/glossary.md):
 
 1. **No Shell Execution (`REQ-NFR-01`)**:
    * Always spawn `agy` via `asyncio.create_subprocess_exec(*args, ...)`.
-   * `shell=True` and `asyncio.create_subprocess_shell` are strictly prohibited in `hermesmesh/`.
+   * `shell=True` and `asyncio.create_subprocess_shell` are strictly prohibited in `pantheonmesh/`.
    * Never pass `--dangerously-skip-permissions`.
 2. **Bounded Subprocess Lifecycle (`REQ-NFR-02`)**:
    * Always set `stdin=asyncio.subprocess.DEVNULL`.
@@ -58,7 +58,7 @@ All identifiers align with [`spec/glossary.md`](../spec/glossary.md):
 
 ## 5. Docstring & Verification Standards
 
-* Every module, public class, and public function in `hermesmesh/` must have a concise docstring describing its purpose.
+* Every module, public class, and public function in `pantheonmesh/` must have a concise docstring describing its purpose.
 * Run automated verification via:
   * **Unit Tests**: `.venv\Scripts\python.exe -m unittest discover -s tests -v`
   * **Convention Linter**: `.venv\Scripts\python.exe scripts/lint_convention.py`

@@ -1,6 +1,6 @@
 # Domain Glossary & Ubiquitous Language
 
-**Document Identifier:** `GLOSS-HERMESMESH-2026-V1`  
+**Document Identifier:** `GLOSS-PANTHEONMESH-2026-V1`  
 **Associated SRS:** [`spec/srs.md`](srs.md)  
 **Date:** 2026-12-17
 
@@ -19,6 +19,8 @@ To eliminate ambiguity between Telegram Bot API concepts, Antigravity CLI (`agy`
 | **`AgyResult`** | Value Object (`agy_runner.py`) | Immutable result of a single `agy -p` execution containing `ok`, `text`, `conversation_id`, `duration`, `tokens`, and `raw_error`. |
 | **`ConversationId`** | Session Token | UUID returned by `agy -p --output-format json` and passed back via `--conversation` to preserve multi-turn agent context. |
 | **`ExecutionMode`** | CLI Flag | Optional `agy --mode` preset (`plan`, `accept-edits`, `auto`, or empty string for CLI default). |
-| **`RemoteControlInstance`** | Planned Integration | An always-on Antigravity CLI daemon (`agy remote-control start`) visible on `antigravity.google.com`, sharing the local CLI conversation history with HermesMesh. |
+| **`RemoteControlInstance`** | Active Integration | An Antigravity CLI Remote Control session (`agy remote-control start --session`) visible on `antigravity.google.com`, sharing the local CLI conversation history with PantheonMesh. |
+| **`AgentProfile`** | Planned Entity | A named specialized persona ("god" agent such as `zeus`, `athena`, `demeter`, `hermes`) bundling `model`, `mode`, `context_policy`, `system_prompt`, and `context_files`. |
+| **`PersonaBot`** | Planned Integration | An optional secondary Telegram `Bot` token bound to an `AgentProfile` inside the single PantheonMesh process so that god persona posts with its own avatar and display name. |
 | **`WorkerNode`** | Planned Integration | A distinct host machine (`win`, `mac`) running a local agent/worker with OS-specific directory mappings and task locking. |
 | **`SDDGate`** | Verification Policy | Automated 4-stage audit executed by `scripts/gate_verify.py` (unit tests, code convention lint, doc audit, RTM audit). |

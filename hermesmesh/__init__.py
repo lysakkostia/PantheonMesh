@@ -1,1 +1,0 @@
-"""HermesMesh Telegram bot package."""

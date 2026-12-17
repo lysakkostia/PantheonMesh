@@ -1,4 +1,4 @@
-"""Telegram message and callback handlers for HermesMesh."""
+"""Telegram message and callback handlers for PantheonMesh."""
 
 from __future__ import annotations
 
@@ -18,9 +18,9 @@ from aiogram.types import (
     Message,
 )
 
-from hermesmesh.agy_runner import get_topic_lock, list_models, run_prompt
-from hermesmesh.config import Settings
-from hermesmesh.file_bridge import (
+from pantheonmesh.agy_runner import get_topic_lock, list_models, run_prompt
+from pantheonmesh.config import Settings
+from pantheonmesh.file_bridge import (
     MAX_DIRECTIVES_PER_REPLY,
     build_file_bridge_hint,
     extract_file_directives,
@@ -28,13 +28,13 @@ from hermesmesh.file_bridge import (
     is_telegram_photo,
     validate_outbound_file,
 )
-from hermesmesh.remote_control import build_web_button_markup, get_remote_control_status
-from hermesmesh.storage import get_topic, normalize_thread_id, update_topic
+from pantheonmesh.remote_control import build_web_button_markup, get_remote_control_status
+from pantheonmesh.storage import get_topic, normalize_thread_id, update_topic
 
 VALID_MODES = frozenset({"plan", "accept-edits", "auto", "default"})
 
 HELP_TEXT = (
-    "HermesMesh — Telegram-інтерфейс для Antigravity CLI (agy)\n\n"
+    "PantheonMesh — Telegram-інтерфейс для Antigravity CLI (agy)\n\n"
     "Команди:\n"
     "/id — показати user_id, chat_id і thread_id поточної теми\n"
     "/status — стан поточної теми (папка, модель, режим, сесія)\n"
@@ -99,7 +99,7 @@ async def _deliver_validated_file(message: Message, file_path: Path, prefer_phot
 
 def create_router(settings: Settings) -> Router:
     """Build and configure the aiogram Router with access to Settings."""
-    router = Router(name="hermesmesh")
+    router = Router(name="pantheonmesh")
 
     @router.message(Command("id"))
     async def cmd_id(message: Message) -> None:

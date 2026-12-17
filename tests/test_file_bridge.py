@@ -1,4 +1,4 @@
-"""Unit tests for hermesmesh.file_bridge."""
+"""Unit tests for pantheonmesh.file_bridge."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from hermesmesh.file_bridge import (
+from pantheonmesh.file_bridge import (
     MAX_DOCUMENT_BYTES,
     extract_file_directives,
     find_matching_files,

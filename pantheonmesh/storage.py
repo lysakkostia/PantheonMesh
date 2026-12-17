@@ -1,15 +1,16 @@
-"""SQLite topic state storage for HermesMesh."""
+"""SQLite topic state storage for PantheonMesh."""
 
 from __future__ import annotations
 
 import asyncio
 from contextlib import closing
+import shutil
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from hermesmesh.config import Settings
+from pantheonmesh.config import Settings
 
 ALLOWED_UPDATE_FIELDS = frozenset({"title", "project_path", "model", "mode", "conversation_id"})
 
@@ -60,6 +61,9 @@ def _row_to_topic(row: sqlite3.Row) -> TopicState:
 def _init_db_sync(settings: Settings) -> None:
     settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
     settings.topics_dir.mkdir(parents=True, exist_ok=True)
+    legacy_db = settings.DATA_DIR / "hermes.db"
+    if legacy_db.exists() and not settings.db_path.exists():
+        shutil.copy2(legacy_db, settings.db_path)
     with closing(_connect(settings.db_path)) as conn, conn:
         conn.execute(
             """

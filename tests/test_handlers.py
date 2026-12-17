@@ -1,4 +1,4 @@
-"""Unit tests for hermesmesh.handlers."""
+"""Unit tests for pantheonmesh.handlers."""
 
 from __future__ import annotations
 
@@ -10,11 +10,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from aiogram.types import BufferedInputFile, Chat, FSInputFile, Message
 
-from hermesmesh.agy_runner import AgyResult
-from hermesmesh.config import Settings
-from hermesmesh.handlers import VALID_MODES, _is_within_allowed_roots, create_router, format_model_button_label
-from hermesmesh.remote_control import RemoteControlStatus
-from hermesmesh.storage import get_topic, init_db
+from pantheonmesh.agy_runner import AgyResult
+from pantheonmesh.config import Settings
+from pantheonmesh.handlers import VALID_MODES, _is_within_allowed_roots, create_router, format_model_button_label
+from pantheonmesh.remote_control import RemoteControlStatus
+from pantheonmesh.storage import get_topic, init_db
 
 
 def _make_settings(
@@ -170,7 +170,7 @@ class TestHandlers(unittest.IsolatedAsyncioTestCase):
                 raw_error="",
             )
             msg_prompt = _fake_message("Зроби аналіз")
-            with patch("hermesmesh.handlers.run_prompt", new=AsyncMock(return_value=fake_result)):
+            with patch("pantheonmesh.handlers.run_prompt", new=AsyncMock(return_value=fake_result)):
                 await _get_handler(router, "handle_prompt")(msg_prompt)
 
             status_msg = msg_prompt.answer.return_value
@@ -236,7 +236,7 @@ class TestHandlers(unittest.IsolatedAsyncioTestCase):
                 raw_error="",
             )
             msg_prompt = _fake_message("скинь фото пінгвіна")
-            with patch("hermesmesh.handlers.run_prompt", new=AsyncMock(return_value=fake_result)) as mock_run:
+            with patch("pantheonmesh.handlers.run_prompt", new=AsyncMock(return_value=fake_result)) as mock_run:
                 await _get_handler(router, "handle_prompt")(msg_prompt)
 
             self.assertIn("add_dirs", mock_run.call_args.kwargs)
@@ -261,7 +261,7 @@ class TestHandlers(unittest.IsolatedAsyncioTestCase):
 
             msg_web = _fake_message("/web")
             fake_rc = RemoteControlStatus(registered=True, running=True, instance_name="win-cli", raw_output="")
-            with patch("hermesmesh.handlers.get_remote_control_status", new=AsyncMock(return_value=fake_rc)):
+            with patch("pantheonmesh.handlers.get_remote_control_status", new=AsyncMock(return_value=fake_rc)):
                 await _get_handler(router, "cmd_web")(msg_web)
 
             text = msg_web.answer.call_args.args[0]

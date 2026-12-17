@@ -1,4 +1,4 @@
-"""Unit tests for hermesmesh.config."""
+"""Unit tests for pantheonmesh.config."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from hermesmesh.config import load_settings, parse_duration_seconds
+from pantheonmesh.config import load_settings, parse_duration_seconds
 
 
 class TestConfig(unittest.TestCase):
