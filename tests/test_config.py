@@ -105,7 +105,7 @@ class TestConfig(unittest.TestCase):
             with patch.dict(os.environ, {"OWNER_USER_ID": "not_an_int"}, clear=True):
                 with self.assertRaises(ValueError):
                     load_settings(env_path=env_file)
-            with patch.dict(os.environ, {"NOTIFY_THREAD_ID": "not_an_int"}, clear=True):
+            with patch.dict(os.environ, {"USERPROFILE": tmp, "NOTIFY_THREAD_ID": "not_an_int"}, clear=True):
                 with self.assertRaises(ValueError):
                     load_settings(env_path=env_file)
 
