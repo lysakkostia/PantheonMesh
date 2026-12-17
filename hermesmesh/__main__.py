@@ -7,7 +7,7 @@ import logging
 import sys
 
 from aiogram import Bot, Dispatcher
-from aiogram.types import BotCommand
+from aiogram.types import BotCommand, BotCommandScopeAllGroupChats, BotCommandScopeChat
 
 from hermesmesh.config import load_settings
 from hermesmesh.handlers import create_router
@@ -61,6 +61,12 @@ async def _run() -> int:
     dp.include_router(create_router(settings))
 
     await bot.set_my_commands(BOT_COMMANDS)
+    await bot.set_my_commands(BOT_COMMANDS, scope=BotCommandScopeAllGroupChats())
+    if settings.ALLOWED_CHAT_ID is not None:
+        try:
+            await bot.set_my_commands(BOT_COMMANDS, scope=BotCommandScopeChat(chat_id=settings.ALLOWED_CHAT_ID))
+        except Exception as exc:
+            logger.warning("Не вдалося зареєструвати команди для ALLOWED_CHAT_ID: %s", exc)
     logger.info("HermesMesh запущено. Модель за замовчуванням: %s", settings.DEFAULT_MODEL)
 
     try:
