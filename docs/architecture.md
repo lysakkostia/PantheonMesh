@@ -78,8 +78,9 @@ CREATE TABLE IF NOT EXISTS pending_plans (
 
 ---
 
-## 5. Active Integrations & Planned Extensions (`REQ-FR-11`, `REQ-FR-13` .. `REQ-FR-19`)
+## 5. Active Integrations & Planned Extensions (`REQ-FR-11`, `REQ-FR-13` .. `REQ-FR-20`)
 
 * **Hybrid Telegram + Remote Control (`REQ-FR-09`, active)**: Running `agy remote-control start --name "<hostname>-cli" --session` alongside PantheonMesh exposes the exact same CLI `conversation_id` on `https://antigravity.google.com`, allowing seamless handoff from Telegram topics to full Web UI diff/plan review and back.
 * **Multi-Host Workers (`REQ-FR-13`)**: Future worker split assigns always-on background routines to `@mac` and heavy local builds to `@win`, coordinated by host leases and dual-repo Git + Google Drive sync (`REQ-FR-14`).
 * **Pantheon Multi-Avatar Personas (`REQ-FR-18`)**: Optional per-god Telegram bot tokens allow Zeus, Athena, Demeter, and Hermes personas to appear with distinct avatars and names in the same supergroup while sharing one backend process and database.
+* **Cross-Surface Turn-Completion Alerts (`REQ-FR-20`)**: Native Antigravity lifecycle hooks (`~/.gemini/config/hooks.json` or `.agents/hooks.json`) fire a lightweight fail-open notifier (`pantheonmesh.notify_hook`) on `Stop` and `ask_question` across Antigravity App, IDE, and CLI, posting a one-way Telegram alert with a surface-aware Remote Control deep-link while suppressing duplicates from Telegram-originated `agy -p` turns.
