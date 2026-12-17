@@ -27,6 +27,7 @@ This Software Requirements Specification (SRS) defines the normative requirement
 7. Outbound whitelisted file and photo delivery bridge (`/send` + `[SEND_PHOTO]`/`[SEND_FILE]` directives + `--add-dir`).
 8. Hybrid Telegram + Antigravity Remote Control web handoff (`/web` + `🌐 Відкрити в Web` button sharing `ConversationId`).
 9. Two-phase interactive plan approval with inline buttons (`/plan`, `/cancel`, `[✅ Виконати]`, `[✏️ Правки]`, `[❌ Скасувати]`) and typed execution hooks (`REQ-FR-10`).
+10. Cross-surface Antigravity turn-completion and input-wait Telegram notifications via native `hooks.json` with 1-tap Remote Control handoff (`REQ-FR-20`).
 
 #### Planned Roadmap (Controlled Future Increments):
 1. Voice message and video note (`video_note`) transcription via `ffmpeg` + `faster-whisper` (`REQ-FR-11`).
@@ -37,7 +38,6 @@ This Software Requirements Specification (SRS) defines the normative requirement
 6. Programmatic forum topic provisioning (`create_forum_topic`) & per-topic rule profiles (e.g. `Ration.md`, `context_policy`, silent notes mode) (`REQ-FR-17`).
 7. Pantheon specialized god personas (`AgentProfile`) and optional multi-avatar Telegram `PersonaBot` delivery (`REQ-FR-18`).
 8. Safe Markdown-to-Telegram HTML formatting (`###`, `**bold**`, code blocks) with automatic plain-text fallback (`REQ-FR-19`).
-9. Cross-surface Antigravity turn-completion and input-wait Telegram notifications via native `hooks.json` with 1-tap Remote Control handoff (`REQ-FR-20`).
 
 ### 1.3 Definitions, Acronyms, and Ubiquitous Language
 All domain concepts (`TopicState`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `PendingPlan`, `PlanHookRegistry`, `AgentProfile`, `PersonaBot`, `WorkerNode`, `LifecycleNotifyHook`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
@@ -183,6 +183,17 @@ PantheonMesh runs as a local long-polling Telegram bot daemon on the host workst
   2. Direct zero-LLM `/send <path_or_query>` command: resolves exact path or performs bounded case-insensitive filename search (max depth 3, skipping `.git`, `.venv`, `node_modules`) across `[topic.project_path] + ALLOWED_FILE_ROOTS`, validates against the whitelist and Telegram size limits (50 MB document / 10 MB photo), and sends via `answer_photo` (for `.jpg`/`.jpeg`/`.png`/`.webp` <= 10 MB) or `answer_document`.
   3. Agent outbound directive bridge: parses `[SEND_PHOTO: <abs_path>]` and `[SEND_FILE: <abs_path>]` lines from `agy` output (up to 5 per reply), strips directive lines from the visible message, validates each path against `[topic.project_path] + ALLOWED_FILE_ROOTS`, and delivers matching files/photos in the same topic (reporting per-file validation warnings if rejected).
 
+#### REQ-FR-20: Antigravity Turn-Completion & Input-Wait Telegram Notifications
+* **Description**: The system shall deliver lightweight, one-way Telegram notifications to the owner's supergroup whenever an interactive Antigravity chat (across Antigravity App GUI, Antigravity IDE, Antigravity CLI, or Antigravity Remote Control) finishes a turn or pauses waiting for user input, enabling immediate PC review or 1-tap Remote Control web continuation without polling.
+* **Acceptance Criteria**:
+  1. **Cross-Surface Native `hooks.json` Integration**: Uses Antigravity's native lifecycle hooks (`Stop` for turn completion and `PreToolUse` with matcher `ask_question` for mid-turn user questions), discovered uniformly across Antigravity App (`antigravity/`), Antigravity IDE (`antigravity-ide/`), and Antigravity CLI (`antigravity-cli/`) via global `~/.gemini/config/hooks.json` or workspace `.agents/hooks.json`.
+  2. **Standalone Fail-Open Notifier (`pantheonmesh/notify_hook.py`)**: Invoked via `"<python>" "<project_root>/pantheonmesh/notify_hook.py" --hook` (or `-m pantheonmesh.notify_hook`, PowerShell `AllSigned`-safe, no `.ps1`), reads camelCase JSON from `stdin` (`conversationId`, `workspacePaths`, `cwd`, `transcriptPath`, `modelName`, `lastUserInput`, `terminationReason`, `fullyIdle`), sends a Telegram Bot API `sendMessage` request directly using `.env` credentials (working even when the main polling bot daemon is stopped), enforces a short HTTP timeout (<= 5s), never logs `BOT_TOKEN`, and always emits valid fail-open JSON to `stdout` (`{}` for `Stop`, `{"decision": "allow"}` for `PreToolUse`) with exit code `0`.
+  3. **Duplicate, Subagent & Noise Filtering**:
+     - Suppresses notifications when `PANTHEONMESH_ORIGIN=telegram` is set in the child environment (injected by `agy_runner.py` for Telegram-originated prompts) to prevent duplicate alerts.
+     - Skips premature notifications when `fullyIdle` is `false` (background tasks/subagents still running), skips `terminationReason == "USER_CANCELED"` by default, and ignores child subagent stops when `ANTIGRAVITY_ROOT_CONVERSATION_ID` differs from `conversationId`.
+  4. **Surface-Aware Notification & Remote Control Deep-Link**: Detects the originating surface from `transcriptPath` (`App` / `CLI` / `IDE`), formats a compact notification containing surface badge, project name (`cwd` / `workspacePaths`), model, termination/wait reason, and truncated task summary (`lastUserInput`, optionally enriched with `ConversationService` title/summary when `ANTIGRAVITY_LS_ADDRESS` & `ANTIGRAVITY_CSRF_TOKEN` are present), and attaches a `🌐 Відкрити в Web` inline URL button using `REMOTE_CONTROL_APP_INSTANCE_ID` (for App chats) or `REMOTE_CONTROL_INSTANCE_ID` (for CLI chats), falling back to `https://antigravity.google.com`.
+  5. **Topic Routing & Safe Hook Installer**: Routes alerts into `ALLOWED_CHAT_ID` at `NOTIFY_THREAD_ID` (default `0`, General topic), with optional `NOTIFY_ROUTE_BY_PROJECT=true` lookup matching `cwd` against `topics.project_path` in `pantheon.db` before falling back to `NOTIFY_THREAD_ID`. Provides non-destructive JSON merge CLI commands (`--install-global`, `--install-workspace`, `--uninstall`, `--test-notify`) and a `NOTIFY_ENABLED` kill switch.
+
 ---
 
 ### 3.2 Functional Requirements — Planned Roadmap
@@ -217,17 +228,6 @@ PantheonMesh runs as a local long-polling Telegram bot daemon on the host workst
   1. Headings (`#`..`###`) render as bold section titles (`<b>...</b>`), bold/italic/code/pre blocks convert to Telegram HTML tags with `html.escape()` on raw text, and `file:///` links simplify to plain filenames.
   2. If Telegram API rejects a formatted message (`TelegramBadRequest`), the bot automatically falls back to sending/editing plain text (`parse_mode=None`) so no response is ever lost.
   3. HTML length checks respect Telegram's 4096-character limit (exporting long responses as `answer.md`).
-
-#### REQ-FR-20: Antigravity Turn-Completion & Input-Wait Telegram Notifications (Planned)
-* **Description**: The system shall deliver lightweight, one-way Telegram notifications to the owner's supergroup whenever an interactive Antigravity chat (across Antigravity App GUI, Antigravity IDE, Antigravity CLI, or Antigravity Remote Control) finishes a turn or pauses waiting for user input, enabling immediate PC review or 1-tap Remote Control web continuation without polling.
-* **Planned Acceptance Criteria**:
-  1. **Cross-Surface Native `hooks.json` Integration**: Uses Antigravity's native lifecycle hooks (`Stop` for turn completion and `PreToolUse` with matcher `ask_question` for mid-turn user questions), discovered uniformly across Antigravity App (`antigravity/`), Antigravity IDE (`antigravity-ide/`), and Antigravity CLI (`antigravity-cli/`) via global `~/.gemini/config/hooks.json` or workspace `.agents/hooks.json`.
-  2. **Standalone Fail-Open Notifier (`pantheonmesh/notify_hook.py`)**: Invoked directly via `.venv\Scripts\python.exe -m pantheonmesh.notify_hook` (PowerShell `AllSigned`-safe, no `.ps1`), reads camelCase JSON from `stdin` (`conversationId`, `workspacePaths`, `cwd`, `transcriptPath`, `modelName`, `lastUserInput`, `terminationReason`, `fullyIdle`), sends a Telegram Bot API `sendMessage` request directly using `.env` credentials (working even when the main polling bot daemon is stopped), enforces a short HTTP timeout (<= 5s), never logs `BOT_TOKEN`, and always emits valid fail-open JSON to `stdout` (`{}` for `Stop`, `{"decision": "allow"}` for `PreToolUse`) with exit code `0`.
-  3. **Duplicate, Subagent & Noise Filtering**:
-     - Suppresses notifications when `PANTHEONMESH_ORIGIN=telegram` is set in the child environment (injected by `agy_runner.py` for Telegram-originated prompts) to prevent duplicate alerts.
-     - Skips premature notifications when `fullyIdle` is `false` (background tasks/subagents still running), skips `terminationReason == "USER_CANCELED"` by default, and ignores child subagent stops when `ANTIGRAVITY_ROOT_CONVERSATION_ID` differs from `conversationId`.
-  4. **Surface-Aware Notification & Remote Control Deep-Link**: Detects the originating surface from `transcriptPath` (`App` / `CLI` / `IDE`), formats a compact notification containing surface badge, project name (`cwd` / `workspacePaths`), model, termination/wait reason, and truncated task summary (`lastUserInput`, optionally enriched with `ConversationService` title/summary when `ANTIGRAVITY_LS_ADDRESS` & `ANTIGRAVITY_CSRF_TOKEN` are present), and attaches a `🌐 Відкрити в Web` inline URL button using `REMOTE_CONTROL_APP_INSTANCE_ID` (for App chats) or `REMOTE_CONTROL_INSTANCE_ID` (for CLI chats), falling back to `https://antigravity.google.com`.
-  5. **Topic Routing & Safe Hook Installer**: Routes alerts into `ALLOWED_CHAT_ID` at `NOTIFY_THREAD_ID` (default `0`, General topic), with optional `NOTIFY_ROUTE_BY_PROJECT=true` lookup matching `cwd` against `topics.project_path` in `pantheon.db` before falling back to `NOTIFY_THREAD_ID`. Provides non-destructive JSON merge CLI commands (`--install-global`, `--install-workspace`, `--uninstall`) and a `NOTIFY_ENABLED` kill switch.
 
 ---
 

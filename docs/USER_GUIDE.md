@@ -38,3 +38,23 @@
 - `/web` — статус `agy remote-control` та кнопка **`🌐 Відкрити в Web`** для продовження сесії на [antigravity.google.com](https://antigravity.google.com).
 - `/new` — скинути `conversation_id` і почати чисту розмову в темі.
 - `/help` — коротка довідка.
+
+---
+
+## 4. Сповіщення в Telegram про завершення чатів (App / IDE / CLI)
+
+Щоб отримувати в супергрупу миттєве сповіщення, коли будь-який чат в **Antigravity App**, **Antigravity IDE** або **Antigravity CLI** завершує хід (`Stop`) або ставить уточнювальне питання (`ask_question`) і чекає вводу:
+
+1. У `.env` переконайтеся, що задано `BOT_TOKEN` і `ALLOWED_CHAT_ID` (або `OWNER_USER_ID`). За бажанням додайте:
+   - `REMOTE_CONTROL_APP_INSTANCE_ID=<id>` — для прямого посилання `🌐 Відкрити в Web` у сповіщеннях з Antigravity App;
+   - `NOTIFY_THREAD_ID=<thread_id>` — ID конкретної теми для сповіщень (якщо порожньо — надходить у General);
+   - `NOTIFY_ROUTE_BY_PROJECT=true` — автоматично маршрутизувати сповіщення у тему, прив'язану до відповідного проєкту (`/project`).
+2. Активуйте глобальний lifecycle-хук у `~/.gemini/config/hooks.json`:
+   ```powershell
+   .venv\Scripts\python.exe -m pantheonmesh.notify_hook --install-global
+   ```
+3. Перевірте доставку в Telegram:
+   ```powershell
+   .venv\Scripts\python.exe -m pantheonmesh.notify_hook --test-notify
+   ```
+*(За потреби вимкнути тимчасово без видалення хука можна через `NOTIFY_ENABLED=false` у `.env`, або повністю видалити через `--uninstall-global`.)*
