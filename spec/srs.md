@@ -37,7 +37,7 @@ This Software Requirements Specification (SRS) defines the normative requirement
 All domain concepts (`TopicState`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `WorkerNode`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
 
 ### 1.4 Specification-Driven Development (SDD) Protocol
-Development follows the four-phase SDD loop documented in [`GEMINI.md`](../GEMINI.md) and [`.agents/skills/sdd-workflow/SKILL.md`](../.agents/skills/sdd-workflow/SKILL.md):
+Development follows the four-phase SDD loop documented in [`docs/CODING_CONVENTION.md`](../docs/CODING_CONVENTION.md) and enforced by [`scripts/gate_verify.py`](../scripts/gate_verify.py):
 
 ```text
 [ Phase 1: SPEC ] ──▶ [ Phase 2: TEST ] ──▶ [ Phase 3: CODE ] ──▶ [ Phase 4: GATE ]
@@ -111,6 +111,7 @@ HermesMesh runs as a local long-polling Telegram bot daemon on the host workstat
   1. `list_models` shall parse `id<TAB>Display Name` lines from `agy models` and cache results in memory for 600 seconds per `AGY_PATH`.
   2. `/model` without arguments shall present a 2-column inline keyboard with `m:<model_id>` callback payloads (< 64 bytes).
   3. Selecting a callback button `m:<id>` or calling `/model <id>` shall validate `<id>` against `list_models`, persist the selection to `TopicState`, and confirm in the same topic.
+  4. Inline button labels shall strip redundant vendor prefixes (`Gemini 4`, `Gemini`, `Claude`) and compact `Orchestrator`/`Medium` so all labels fit cleanly on mobile 2-column keyboards (<= 19 chars including `"✓ "`).
 
 #### REQ-FR-04: Execution Mode Configuration
 * **Description**: The system shall allow configuring the `agy --mode` execution preset per topic.

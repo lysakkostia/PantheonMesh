@@ -2,7 +2,7 @@
 
 **Document Identifier:** `CONV-HERMESMESH-2026-V1`  
 **Technology Stack:** Python 3.14 (`C:\Python314\python.exe`), `aiogram 3`, `python-dotenv`, Stdlib `sqlite3`, `asyncio`, `unittest`  
-**Baseline Reference:** PEP 8 + [`GEMINI.md`](../GEMINI.md)  
+**Baseline Reference:** PEP 8 + [`spec/srs.md`](../spec/srs.md)  
 **Status:** Active / Enforced by [`scripts/lint_convention.py`](../scripts/lint_convention.py)
 
 ---

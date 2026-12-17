@@ -1,6 +1,8 @@
 .env
 .venv/
 data/
+GEMINI.md
+.agents/
 __pycache__/
 *.pyc
 *.pyo

@@ -12,7 +12,7 @@ from aiogram.types import BufferedInputFile, Chat, Message
 
 from hermesmesh.agy_runner import AgyResult
 from hermesmesh.config import Settings
-from hermesmesh.handlers import VALID_MODES, _is_within_allowed_roots, create_router
+from hermesmesh.handlers import VALID_MODES, _is_within_allowed_roots, create_router, format_model_button_label
 from hermesmesh.storage import get_topic, init_db
 
 
@@ -80,6 +80,26 @@ class TestHandlers(unittest.IsolatedAsyncioTestCase):
         )
         method = msg.answer("ok")
         self.assertEqual(method.message_thread_id, 12)
+
+    def test_format_model_button_label(self) -> None:
+        self.assertEqual(format_model_button_label("Gemini 4 Neon (High)"), "Neon (High)")
+        self.assertEqual(format_model_button_label("Gemini 4 Hydrogen (Medium)", is_selected=True), "✓ Hydrogen (Med)")
+        self.assertEqual(format_model_button_label("Claude Opus 5.5 (Medium)"), "Opus 5.5 (Med)")
+        self.assertEqual(format_model_button_label("Claude Sonnet 5.5 (High)", is_selected=True), "✓ Sonnet 5.5 (High)")
+        self.assertEqual(format_model_button_label("Orchestrator (Carbon)"), "Orch (Carbon)")
+
+        samples = [
+            "Gemini 4 Neon (High)",
+            "Gemini 4 Neon (XHigh)",
+            "Gemini 4 Hydrogen (XHigh)",
+            "Gemini 4 Hydrogen (Medium)",
+            "Orchestrator (Neon)",
+            "Orchestrator (Carbon)",
+            "Claude Opus 5.5 (Medium)",
+            "Claude Sonnet 5.5 (High)",
+        ]
+        for sample in samples:
+            self.assertLessEqual(len(format_model_button_label(sample, is_selected=True)), 19)
 
     async def test_commands_and_long_answer_document(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

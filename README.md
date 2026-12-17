@@ -38,8 +38,7 @@ C:\Python314\python.exe -m venv .venv
 - `/help` — список команд
 
 ## SDD Документація та контроль якості (Gate)
-Проєкт ведеться за методологією **Specification-Driven Development (SDD)**:
-- [GEMINI.md](GEMINI.md) — правила для агентів та розробників
+Проєкт ведеться за методологією **Specification-Driven Development (SDD)** (приватні локальні файли агентських процесів `GEMINI.md` та `.agents/` винесено в `.gitignore`):
 - [spec/srs.md](spec/srs.md) — специфікація вимог (`SRS-HERMESMESH-2026-V1`, MVP + Roadmap)
 - [spec/glossary.md](spec/glossary.md) — словник доменних термінів
 - [spec/traceability_matrix.md](spec/traceability_matrix.md) — двостороння матриця трасування вимог (RTM)

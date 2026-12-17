@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from aiogram import F, Router
@@ -26,6 +27,19 @@ HELP_TEXT = (
     "/help — показати цю довідку\n\n"
     "Будь-яке звичайне текстове повідомлення у темі запускає agy у прив'язаній папці."
 )
+
+
+_VENDOR_PREFIX_RE = re.compile(r"^(?:Gemini(?:\s+\d+(?:\.\d+)?)?|Claude)\s+", re.IGNORECASE)
+_ORCHESTRATOR_RE = re.compile(r"\bOrchestrator\s*\(", re.IGNORECASE)
+_MEDIUM_RE = re.compile(r"\(Medium\)", re.IGNORECASE)
+
+
+def format_model_button_label(display_name: str, is_selected: bool = False) -> str:
+    """Compact model display name for 2-column mobile Telegram inline keyboards."""
+    label = _VENDOR_PREFIX_RE.sub("", display_name.strip())
+    label = _ORCHESTRATOR_RE.sub("Orch (", label)
+    label = _MEDIUM_RE.sub("(Med)", label)
+    return f"✓ {label}" if is_selected else label
 
 
 def _extract_topic_title(message: Message) -> str | None:
@@ -115,10 +129,9 @@ def create_router(settings: Settings) -> Router:
         rows: list[list[InlineKeyboardButton]] = []
         current_row: list[InlineKeyboardButton] = []
         for model_id, display_name in models:
-            prefix = "✓ " if model_id == topic.model else ""
             current_row.append(
                 InlineKeyboardButton(
-                    text=f"{prefix}{display_name}",
+                    text=format_model_button_label(display_name, is_selected=(model_id == topic.model)),
                     callback_data=f"m:{model_id}",
                 )
             )

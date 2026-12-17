@@ -12,7 +12,7 @@ REQUIRED_COMMANDS = ("id", "status", "model", "mode", "project", "new", "help")
 
 
 def _markdown_files() -> list[Path]:
-    files = [ROOT_DIR / "README.md", ROOT_DIR / "GEMINI.md"]
+    files = [ROOT_DIR / "README.md"]
     for sub in ("spec", "docs"):
         folder = ROOT_DIR / sub
         if folder.exists():
