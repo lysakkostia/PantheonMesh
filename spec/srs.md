@@ -2,7 +2,7 @@
 ## PantheonMesh — Telegram-First Multi-Topic Orchestrator over Antigravity CLI
 
 **Document Identifier:** `SRS-PANTHEONMESH-2026-V1`  
-**Document Version:** `1.5.0`  
+**Document Version:** `1.6.0`  
 **Document Status:** Approved MVP Baseline + Tracked Roadmap (`SPEC-GATE-01`)  
 **Standard Compliance:** IEEE Std 830-1998 / ISO/IEC/IEEE 29148:2018  
 **Repository Path:** `PantheonMesh/spec/srs.md`  
@@ -31,6 +31,7 @@ This Software Requirements Specification (SRS) defines the normative requirement
 11. Token optimization, automatic per-topic context lifecycle (`ephemeral` / `auto` / `sticky`), zero-token local/Telegram fast-path commands (`/ls`, `/git_status`, `/diff`, `/list`), and reusable Antigravity `SessionStart`/`PreInvocation` hooks + multi-project CLI (`REQ-FR-16`).
 12. Bilingual user-facing documentation: English primary (`README.md`, `docs/*.md`) with synchronized Ukrainian mirrors (`README.uk.md`, `docs/*.uk.md`), language switcher headers, and automated pair/link auditing (`REQ-FR-21`).
 13. Selectable bot interface language (`uk` / `en`) globally (`BOT_LANGUAGE`) and per-topic (`/lang`) via an internal `LocaleCatalog`, localized `set_my_commands`, localized `notify_hook` alerts, and optional turn-1 language hint (`REQ-FR-22`).
+14. Safe Markdown-to-Telegram HTML formatting (`parse_mode="HTML"`) with `html.escape`, `file:///` link stripping, 4096-char HTML overflow protection (`answer.md`), and automatic plain-text fallback on `TelegramBadRequest` (`REQ-FR-19`).
 
 #### Planned Roadmap (Controlled Future Increments):
 1. Voice message and video note (`video_note`) transcription via `ffmpeg` + `faster-whisper` (`REQ-FR-11`).
@@ -39,10 +40,9 @@ This Software Requirements Specification (SRS) defines the normative requirement
 4. Life assistant media workflows: Turkish receipt parsing, product photo catalog, and personal `.md` trackers (`REQ-FR-15`).
 5. Programmatic forum topic provisioning (`create_forum_topic`) & per-topic rule profiles (e.g. `Ration.md`, `context_policy`, silent notes mode) (`REQ-FR-17`).
 6. Pantheon specialized god personas (`AgentProfile`) and optional multi-avatar Telegram `PersonaBot` delivery (`REQ-FR-18`).
-7. Safe Markdown-to-Telegram HTML formatting (`###`, `**bold**`, code blocks) with automatic plain-text fallback (`REQ-FR-19`).
 
 ### 1.3 Definitions, Acronyms, and Ubiquitous Language
-All domain concepts (`TopicState`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `PendingPlan`, `PlanHookRegistry`, `ContextPolicy`, `ContextHookToolkit`, `WorkspaceSnapshot`, `AgentProfile`, `PersonaBot`, `WorkerNode`, `LifecycleNotifyHook`, `PantheonVault`, `DeviceProfile`, `MediaIndex`, `SyncCluster`, `LocaleCatalog`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
+All domain concepts (`TopicState`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `PendingPlan`, `PlanHookRegistry`, `ContextPolicy`, `ContextHookToolkit`, `WorkspaceSnapshot`, `AgentProfile`, `PersonaBot`, `WorkerNode`, `LifecycleNotifyHook`, `PantheonVault`, `DeviceProfile`, `MediaIndex`, `SyncCluster`, `LocaleCatalog`, `TelegramHtmlFormatter`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
 
 ### 1.4 Specification-Driven Development (SDD) Protocol
 Development follows the four-phase SDD loop documented in [`docs/CODING_CONVENTION.md`](../docs/CODING_CONVENTION.md) and enforced by [`scripts/gate_verify.py`](../scripts/gate_verify.py):
@@ -89,7 +89,7 @@ PantheonMesh runs as a local long-polling Telegram bot daemon on the host workst
 
 ### 2.3 Design Constraints
 1. **Windows PowerShell `AllSigned` Policy**: `.ps1` scripts are blocked; `.venv\Scripts\python.exe` and `agy.exe` must be invoked directly.
-2. **Telegram Bot API Limits**: Message edits/replies are capped at 4096 characters; inline `callback_data` is capped at 64 bytes; agent replies are sent as plain text (no `parse_mode`) to prevent Markdown parse failures.
+2. **Telegram Bot API Limits**: Message edits/replies are capped at 4096 characters; inline `callback_data` is capped at 64 bytes; agent replies use safely escaped Telegram HTML (`parse_mode="HTML"`, `REQ-FR-19`) with automatic plain-text fallback (`parse_mode=None`) on `TelegramBadRequest`, while error messages stay plain text.
 
 ---
 
@@ -145,7 +145,7 @@ PantheonMesh runs as a local long-polling Telegram bot daemon on the host workst
 #### REQ-FR-07: Safe Response Formatting & Long-Output Export
 * **Description**: The system shall deliver `agy` responses safely within Telegram message limits without formatting crashes.
 * **Acceptance Criteria**:
-  1. Agent output and errors shall be sent/edited as plain text without `parse_mode`.
+  1. Agent replies render via safe Telegram HTML (`REQ-FR-19`, `parse_mode="HTML"`) with automatic plain-text fallback (`parse_mode=None`) on `TelegramBadRequest`, while raw errors are sent/edited as plain text without `parse_mode`.
   2. Successful responses shall include a footer `— <model> · <duration>s · <tokens> tok`.
   3. Responses whose formatted text exceeds 3500 characters shall edit the status message to a <=500-character preview and attach the full response as `answer.md` via `answer_document` in the same topic.
 
@@ -224,6 +224,13 @@ PantheonMesh runs as a local long-polling Telegram bot daemon on the host workst
   3. Startup command registration (`register_bot_commands` in `pantheonmesh/__main__.py`) calling `set_my_commands` with localized command descriptions for both `uk` and `en` via Telegram `language_code` (plus fallback using `BOT_LANGUAGE`) across default, group, and `ALLOWED_CHAT_ID` scopes.
   4. Optional compact first-turn language hint (`build_language_hint`) appended only on fresh sessions (`effective_conversation_id == ""`) when `PROMPT_LANGUAGE_HINT=true`; automated unit tests verify `uk`/`en` catalog key & placeholder parity.
 
+#### REQ-FR-19: Safe Markdown-to-Telegram HTML Formatting
+* **Description**: The system shall convert standard LLM Markdown output (`#`..`######` headings, `**bold**`, `*italic*`, `` `code` ``, fenced code blocks, bullet lists, blockquotes, strikethrough, and HTTP/HTTPS links) into safely escaped Telegram HTML (`parse_mode="HTML"`), while stripping raw `file:///` Markdown links and guaranteeing delivery via automatic plain-text fallback.
+* **Acceptance Criteria**:
+  1. `pantheonmesh/formatting.py` (`markdown_to_telegram_html`) converts Markdown headings (`#`..`######` → `<b>...</b>`), `**bold**` / `__bold__` (`<b>`), `*italic*` / `_italic_` (`<i>`), `***bold italic***` (`<b><i>`), `~~strike~~` (`<s>`), `` `code` `` (`<code>`), fenced `` ```lang ... ``` `` (`<pre><code class="language-...">` or `<pre><code>`), bullet lists (`-`/`*`/`+` → `•`), blockquotes (`>` → `<blockquote>`), horizontal rules, and HTTP/HTTPS links (`<a href="...">`), while escaping raw HTML (`html.escape`), preserving `snake_case` identifiers and code-block contents, and stripping raw `file:///` Markdown links via `sanitize_agent_output`.
+  2. `safe_edit_text` and `safe_answer_text` send/edit with `parse_mode="HTML"` and automatically fall back to plain text (`parse_mode=None`) if Telegram raises `TelegramBadRequest` (ignoring benign `"message is not modified"`), ensuring no response is ever lost.
+  3. Length checks enforce both the 3500-char readable threshold and Telegram's 4096-char HTML limit (`TELEGRAM_MAX_HTML_CHARS = 4096`): responses whose plain text exceeds 3500 chars or whose rendered HTML exceeds 4096 chars export full Markdown as `answer.md` and never truncate inside an HTML tag (falling back to plain summary if HTML summary exceeds 4096 chars).
+
 ---
 
 ### 3.2 Functional Requirements — Planned Roadmap
@@ -253,13 +260,6 @@ PantheonMesh runs as a local long-polling Telegram bot daemon on the host workst
   3. **Single-Bot Default & Optional Send-Only Multi-Avatar `PersonaBot`**:
      - **Single-Bot Default (Recommended)**: All `AgentProfile` personas work out of the box via the single primary bot (differentiated by topic icon/title and a compact profile badge) so self-hosted users only ever need one `@BotFather` username.
      - **Optional Multi-Avatar Delivery (Send-Only)**: When an optional persona token (e.g., `BOT_TOKEN_ZEUS`, `BOT_TOKEN_ATHENA`, `BOT_TOKEN_DEMETER`) is configured in `.env` and added to the supergroup, PantheonMesh uses that `Bot` instance strictly in **send-only** mode — no polling is started on secondary bots and `set_my_commands([])` clears their command menu so they never pollute the supergroup `/` autocomplete with `/model@random_bot`. Their `@username` can be arbitrary because Telegram displays only their non-unique Display Name and avatar in the chat feed.
-
-#### REQ-FR-19: Safe Markdown-to-Telegram HTML Formatting (Planned)
-* **Description**: The system shall convert standard LLM Markdown output (`###` headings, `**bold**`, `*italic*`, `` `code` ``, fenced code blocks, bullet lists, and HTTP links) into safely escaped Telegram HTML (`parse_mode="HTML"`), while stripping raw `file:///` Markdown links.
-* **Planned Acceptance Criteria**:
-  1. Headings (`#`..`###`) render as bold section titles (`<b>...</b>`), bold/italic/code/pre blocks convert to Telegram HTML tags with `html.escape()` on raw text, and `file:///` links simplify to plain filenames.
-  2. If Telegram API rejects a formatted message (`TelegramBadRequest`), the bot automatically falls back to sending/editing plain text (`parse_mode=None`) so no response is ever lost.
-  3. HTML length checks respect Telegram's 4096-character limit (exporting long responses as `answer.md`).
 
 ---
 

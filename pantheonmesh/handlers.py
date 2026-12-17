@@ -46,6 +46,11 @@ from pantheonmesh.file_bridge import (
     is_telegram_photo,
     validate_outbound_file,
 )
+from pantheonmesh.formatting import (
+    TELEGRAM_MAX_HTML_CHARS,
+    markdown_to_telegram_html,
+    safe_edit_text,
+)
 from pantheonmesh.i18n import (
     CALLBACK_LANG_PREFIX,
     DEFAULT_LANGUAGE,
@@ -237,13 +242,25 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
             )
         )
 
-        if len(full_text) <= 3500:
-            await status_msg.edit_text(full_text, reply_markup=markup)
+        html_full = markdown_to_telegram_html(full_text)
+        if len(full_text) <= 3500 and len(html_full) <= TELEGRAM_MAX_HTML_CHARS:
+            await safe_edit_text(
+                status_msg,
+                html_text=html_full,
+                plain_text=full_text,
+                reply_markup=markup,
+            )
             return
 
         preview = body[:500].rstrip()
         summary = t("prompt.long_answer_summary", lang, preview=preview, footer=footer)
-        await status_msg.edit_text(summary[:4000], reply_markup=markup)
+        html_summary = markdown_to_telegram_html(summary)
+        await safe_edit_text(
+            status_msg,
+            html_text=html_summary,
+            plain_text=summary,
+            reply_markup=markup,
+        )
 
         doc = BufferedInputFile(body.encode("utf-8"), filename="answer.md")
         await message.answer_document(doc)

@@ -34,4 +34,5 @@ To eliminate ambiguity between Telegram Bot API concepts, Antigravity CLI (`agy`
 | **`MediaIndex`** | Planned Artifact | Lightweight index inside `PantheonVault` mapping media files across logical folders, Drive paths, local paths, dates, and tags for fast zero-scan lookup. |
 | **`SyncCluster`** | Planned Architecture | Multi-device synchronization topology combining `PantheonVault` Git pull/push with a two-way Google Drive media buffer and `Connection.backup()` SQLite snapshots. |
 | **`LocaleCatalog`** | Module (`i18n.py`) | Internal i18n dictionary mapping (`uk` / `en`) controlled by global `BOT_LANGUAGE` and per-topic `/lang` overrides (`topics.language`). |
+| **`TelegramHtmlFormatter`** | Module (`formatting.py`) | Safe Markdown-to-Telegram HTML converter (`markdown_to_telegram_html`) and delivery helpers (`safe_edit_text`, `safe_answer_text`) enforcing HTML escaping, 4096-char limits, and plain-text fallback on `TelegramBadRequest`. |
 | **`SDDGate`** | Verification Policy | Automated 4-stage audit executed by `scripts/gate_verify.py` (unit tests, code convention lint, doc audit, RTM audit). |

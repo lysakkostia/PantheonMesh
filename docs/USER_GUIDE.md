@@ -47,6 +47,8 @@
 - `/new` — clear `conversation_id` and start a fresh conversation in the topic.
 - `/help` — show concise command help.
 
+Agent replies automatically format Markdown (headings, bold/italic, code blocks, lists, HTTP links) into safe Telegram HTML (`parse_mode="HTML"`), export `answer.md` when exceeding message limits, and fall back to plain text if Telegram rejects any entity.
+
 ---
 
 ## 4. Telegram Notifications for Chat Completion (App / IDE / CLI)
