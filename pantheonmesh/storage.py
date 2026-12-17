@@ -29,6 +29,22 @@ class TopicState:
     updated_at: str
 
 
+@dataclass(frozen=True)
+class PendingPlan:
+    """Persisted interactive plan awaiting approval or revision in a topic."""
+
+    chat_id: int
+    thread_id: int
+    plan_id: str
+    status: str
+    original_prompt: str
+    plan_text: str
+    conversation_id: str
+    execute_mode: str
+    created_at: str
+    updated_at: str
+
+
 def normalize_thread_id(thread_id: int | None) -> int:
     """Map None (General topic or private chat) to 0."""
     return 0 if thread_id is None else int(thread_id)
@@ -58,6 +74,21 @@ def _row_to_topic(row: sqlite3.Row) -> TopicState:
     )
 
 
+def _row_to_pending_plan(row: sqlite3.Row) -> PendingPlan:
+    return PendingPlan(
+        chat_id=row["chat_id"],
+        thread_id=row["thread_id"],
+        plan_id=row["plan_id"],
+        status=row["status"],
+        original_prompt=row["original_prompt"],
+        plan_text=row["plan_text"],
+        conversation_id=row["conversation_id"] or "",
+        execute_mode=row["execute_mode"] or "accept-edits",
+        created_at=row["created_at"],
+        updated_at=row["updated_at"],
+    )
+
+
 def _init_db_sync(settings: Settings) -> None:
     settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
     settings.topics_dir.mkdir(parents=True, exist_ok=True)
@@ -75,6 +106,23 @@ def _init_db_sync(settings: Settings) -> None:
                 model TEXT NOT NULL,
                 mode TEXT NOT NULL DEFAULT '',
                 conversation_id TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (chat_id, thread_id)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pending_plans (
+                chat_id INTEGER NOT NULL,
+                thread_id INTEGER NOT NULL,
+                plan_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                original_prompt TEXT NOT NULL,
+                plan_text TEXT NOT NULL,
+                conversation_id TEXT NOT NULL DEFAULT '',
+                execute_mode TEXT NOT NULL DEFAULT 'accept-edits',
+                created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY (chat_id, thread_id)
             )
@@ -196,3 +244,110 @@ async def update_topic(
 async def list_topics(settings: Settings, chat_id: int) -> list[TopicState]:
     """List all persisted topics for a chat."""
     return await asyncio.to_thread(_list_topics_sync, settings, chat_id)
+
+
+def _get_pending_plan_sync(settings: Settings, chat_id: int, thread_id: int) -> PendingPlan | None:
+    with closing(_connect(settings.db_path)) as conn:
+        row = conn.execute(
+            "SELECT * FROM pending_plans WHERE chat_id = ? AND thread_id = ?",
+            (chat_id, thread_id),
+        ).fetchone()
+        return _row_to_pending_plan(row) if row is not None else None
+
+
+def _save_pending_plan_sync(
+    settings: Settings,
+    chat_id: int,
+    thread_id: int,
+    *,
+    plan_id: str,
+    status: str,
+    original_prompt: str,
+    plan_text: str,
+    conversation_id: str,
+    execute_mode: str,
+) -> PendingPlan:
+    now = _now_iso()
+    with closing(_connect(settings.db_path)) as conn, conn:
+        conn.execute(
+            """
+            INSERT INTO pending_plans (
+                chat_id, thread_id, plan_id, status, original_prompt, plan_text,
+                conversation_id, execute_mode, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(chat_id, thread_id) DO UPDATE SET
+                plan_id = excluded.plan_id,
+                status = excluded.status,
+                original_prompt = excluded.original_prompt,
+                plan_text = excluded.plan_text,
+                conversation_id = excluded.conversation_id,
+                execute_mode = excluded.execute_mode,
+                updated_at = excluded.updated_at
+            """,
+            (
+                chat_id,
+                thread_id,
+                plan_id,
+                status,
+                original_prompt,
+                plan_text,
+                conversation_id,
+                execute_mode,
+                now,
+                now,
+            ),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT * FROM pending_plans WHERE chat_id = ? AND thread_id = ?",
+            (chat_id, thread_id),
+        ).fetchone()
+        return _row_to_pending_plan(row)
+
+
+def _clear_pending_plan_sync(settings: Settings, chat_id: int, thread_id: int) -> bool:
+    with closing(_connect(settings.db_path)) as conn, conn:
+        cursor = conn.execute(
+            "DELETE FROM pending_plans WHERE chat_id = ? AND thread_id = ?",
+            (chat_id, thread_id),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+async def get_pending_plan(settings: Settings, chat_id: int, thread_id: int | None) -> PendingPlan | None:
+    """Get the active pending plan for a chat/topic, if any."""
+    return await asyncio.to_thread(_get_pending_plan_sync, settings, chat_id, normalize_thread_id(thread_id))
+
+
+async def save_pending_plan(
+    settings: Settings,
+    chat_id: int,
+    thread_id: int | None,
+    *,
+    plan_id: str,
+    status: str,
+    original_prompt: str,
+    plan_text: str,
+    conversation_id: str,
+    execute_mode: str,
+) -> PendingPlan:
+    """Create or replace the pending plan record for a chat/topic."""
+    return await asyncio.to_thread(
+        _save_pending_plan_sync,
+        settings,
+        chat_id,
+        normalize_thread_id(thread_id),
+        plan_id=plan_id,
+        status=status,
+        original_prompt=original_prompt,
+        plan_text=plan_text,
+        conversation_id=conversation_id,
+        execute_mode=execute_mode,
+    )
+
+
+async def clear_pending_plan(settings: Settings, chat_id: int, thread_id: int | None) -> bool:
+    """Delete any pending plan for a chat/topic and return True if one existed."""
+    return await asyncio.to_thread(_clear_pending_plan_sync, settings, chat_id, normalize_thread_id(thread_id))

@@ -22,6 +22,8 @@ BOT_COMMANDS = [
     BotCommand(command="mode", description="Режим agy (plan|accept-edits|auto|default)"),
     BotCommand(command="project", description="Прив'язати папку проєкту"),
     BotCommand(command="send", description="Надіслати файл або фото з ПК"),
+    BotCommand(command="plan", description="Створити план із кнопками підтвердження"),
+    BotCommand(command="cancel", description="Скасувати активний план у темі"),
     BotCommand(command="web", description="Відкрити сесію у Web Remote Control"),
     BotCommand(command="new", description="Почати нову сесію в темі"),
     BotCommand(command="help", description="Довідка по командах"),

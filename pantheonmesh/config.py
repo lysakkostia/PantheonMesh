@@ -10,6 +10,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+VALID_PLAN_EXECUTE_MODES = frozenset({"accept-edits", "auto"})
 
 
 def _parse_optional_int(raw: str | None, name: str) -> int | None:
@@ -83,6 +84,8 @@ class Settings:
     AUTO_START_REMOTE_CONTROL: bool = True
     REMOTE_CONTROL_INSTANCE_ID: str = ""
     REMOTE_CONTROL_NAME: str = ""
+    PLAN_EXECUTE_MODE: str = "accept-edits"
+    AGY_SETTINGS: str = ""
 
     @property
     def topics_dir(self) -> Path:
@@ -153,6 +156,12 @@ def load_settings(env_path: Path | None = None) -> Settings:
     auto_start_rc = _parse_bool(os.getenv("AUTO_START_REMOTE_CONTROL"), True)
     remote_instance_id = os.getenv("REMOTE_CONTROL_INSTANCE_ID", "").strip()
     remote_name = os.getenv("REMOTE_CONTROL_NAME", "").strip()
+    plan_execute_mode = os.getenv("PLAN_EXECUTE_MODE", "").strip().lower() or "accept-edits"
+    if plan_execute_mode not in VALID_PLAN_EXECUTE_MODES:
+        raise ValueError(
+            f"PLAN_EXECUTE_MODE має бути одним із {sorted(VALID_PLAN_EXECUTE_MODES)}, отримано: {plan_execute_mode!r}"
+        )
+    agy_settings = os.getenv("AGY_SETTINGS", "").strip()
 
     return Settings(
         BOT_TOKEN=bot_token,
@@ -170,4 +179,6 @@ def load_settings(env_path: Path | None = None) -> Settings:
         AUTO_START_REMOTE_CONTROL=auto_start_rc,
         REMOTE_CONTROL_INSTANCE_ID=remote_instance_id,
         REMOTE_CONTROL_NAME=remote_name,
+        PLAN_EXECUTE_MODE=plan_execute_mode,
+        AGY_SETTINGS=agy_settings,
     )

@@ -134,6 +134,7 @@ async def run_prompt(
     mode: str = "",
     conversation_id: str | None = None,
     add_dirs: tuple[Path, ...] = (),
+    settings_override: str = "",
 ) -> AgyResult:
     """Execute a single non-interactive prompt via `agy -p`."""
     args: list[str] = [
@@ -152,6 +153,8 @@ async def run_prompt(
         args.extend(["--mode", mode])
     if conversation_id:
         args.extend(["--conversation", conversation_id])
+    if settings_override.strip():
+        args.extend(["--settings", settings_override.strip()])
     resolved_cwd = Path(cwd).resolve()
     for extra_dir in add_dirs:
         try:
