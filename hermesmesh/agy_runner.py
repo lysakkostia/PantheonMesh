@@ -133,6 +133,7 @@ async def run_prompt(
     model: str,
     mode: str = "",
     conversation_id: str | None = None,
+    add_dirs: tuple[Path, ...] = (),
 ) -> AgyResult:
     """Execute a single non-interactive prompt via `agy -p`."""
     args: list[str] = [
@@ -151,6 +152,14 @@ async def run_prompt(
         args.extend(["--mode", mode])
     if conversation_id:
         args.extend(["--conversation", conversation_id])
+    resolved_cwd = Path(cwd).resolve()
+    for extra_dir in add_dirs:
+        try:
+            resolved_extra = extra_dir.resolve()
+        except OSError:
+            continue
+        if resolved_extra != resolved_cwd and resolved_extra.exists() and resolved_extra.is_dir():
+            args.extend(["--add-dir", str(resolved_extra)])
 
     outer_timeout = parse_duration_seconds(settings.AGY_TIMEOUT) + 60.0
     semaphore = _get_semaphore(settings.MAX_PARALLEL)

@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from pathlib import Path
 
 from aiogram import F, Router
 from aiogram.filters import Command
-from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import BufferedInputFile, CallbackQuery, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
 from hermesmesh.agy_runner import get_topic_lock, list_models, run_prompt
 from hermesmesh.config import Settings
+from hermesmesh.file_bridge import (
+    MAX_DIRECTIVES_PER_REPLY,
+    build_file_bridge_hint,
+    extract_file_directives,
+    find_matching_files,
+    is_telegram_photo,
+    validate_outbound_file,
+)
 from hermesmesh.storage import get_topic, normalize_thread_id, update_topic
 
 VALID_MODES = frozenset({"plan", "accept-edits", "auto", "default"})
@@ -23,6 +32,7 @@ HELP_TEXT = (
     "/model [id] — вибрати модель для цієї теми\n"
     "/mode <plan|accept-edits|auto|default> — режим виконання agy\n"
     "/project <шлях> — прив'язати тему до папки проєкту\n"
+    "/send <шлях|назва> — надіслати файл або фото з дозволених папок\n"
     "/new — скинути conversation_id і почати нову розмову\n"
     "/help — показати цю довідку\n\n"
     "Будь-яке звичайне текстове повідомлення у темі запускає agy у прив'язаній папці."
@@ -58,6 +68,23 @@ def _is_within_allowed_roots(target: Path, roots: tuple[Path, ...]) -> bool:
 
 async def _reply(message: Message, text: str, **kwargs: object) -> Message:
     return await message.answer(text, **kwargs)
+
+
+def _topic_allowed_file_roots(topic_path: str, settings: Settings) -> tuple[Path, ...]:
+    roots: list[Path] = [Path(topic_path).resolve()]
+    for root in settings.ALLOWED_FILE_ROOTS:
+        resolved = root.resolve()
+        if resolved not in roots:
+            roots.append(resolved)
+    return tuple(roots)
+
+
+async def _deliver_validated_file(message: Message, file_path: Path, prefer_photo: bool = True) -> None:
+    payload = FSInputFile(file_path)
+    if prefer_photo and is_telegram_photo(file_path):
+        await message.answer_photo(payload)
+    else:
+        await message.answer_document(payload)
 
 
 def create_router(settings: Settings) -> Router:
@@ -214,6 +241,44 @@ def create_router(settings: Settings) -> Router:
         )
         await _reply(message, f"✅ Папку теми змінено на: {candidate}\nРозмову скинуто (нова сесія).")
 
+    @router.message(Command("send"))
+    async def cmd_send(message: Message) -> None:
+        parts = (message.text or "").split(maxsplit=1)
+        topic = await get_topic(settings, message.chat.id, message.message_thread_id, title=_extract_topic_title(message))
+        allowed_roots = _topic_allowed_file_roots(topic.project_path, settings)
+
+        if len(parts) < 2 or not parts[1].strip():
+            roots_text = "\n".join(f"- {r}" for r in allowed_roots)
+            await _reply(message, f"Використання: /send <шлях_або_назва_файлу>\nДозволені папки:\n{roots_text}")
+            return
+
+        query = parts[1].strip().strip('"').strip("'")
+        looks_like_path = "\\" in query or "/" in query or (len(query) >= 2 and query[1] == ":")
+        rel_candidate = Path(topic.project_path) / query
+        if looks_like_path or rel_candidate.exists():
+            raw_target = Path(query) if Path(query).is_absolute() or looks_like_path else rel_candidate
+            validated, err = validate_outbound_file(raw_target, allowed_roots)
+            if validated is None:
+                await _reply(message, f"❌ {err}")
+                return
+            await _deliver_validated_file(message, validated, prefer_photo=True)
+            return
+
+        matches = await asyncio.to_thread(find_matching_files, query, allowed_roots)
+        if not matches:
+            await _reply(message, f"❌ Файл за запитом «{query}» не знайдено у дозволених папках.")
+            return
+        if len(matches) > 1:
+            listing = "\n".join(f"- {m}" for m in matches)
+            await _reply(message, f"Знайдено кілька файлів. Уточніть командою /send <шлях>:\n{listing}")
+            return
+
+        validated, err = validate_outbound_file(matches[0], allowed_roots)
+        if validated is None:
+            await _reply(message, f"❌ {err}")
+            return
+        await _deliver_validated_file(message, validated, prefer_photo=True)
+
     @router.message(Command("new"))
     async def cmd_new(message: Message) -> None:
         await update_topic(settings, message.chat.id, message.message_thread_id, conversation_id="")
@@ -236,15 +301,18 @@ def create_router(settings: Settings) -> Router:
 
         async with lock:
             topic = await get_topic(settings, chat_id, thread_id, title=_extract_topic_title(message))
+            allowed_roots = _topic_allowed_file_roots(topic.project_path, settings)
             status_msg = await _reply(message, f"⏳ Працюю… ({topic.model})")
 
+            effective_prompt = prompt + build_file_bridge_hint(allowed_roots)
             result = await run_prompt(
                 settings=settings,
-                prompt=prompt,
+                prompt=effective_prompt,
                 cwd=topic.project_path,
                 model=topic.model,
                 mode=topic.mode,
                 conversation_id=topic.conversation_id or None,
+                add_dirs=settings.ALLOWED_FILE_ROOTS,
             )
 
             if result.conversation_id and result.conversation_id != topic.conversation_id:
@@ -255,10 +323,23 @@ def create_router(settings: Settings) -> Router:
                 await status_msg.edit_text(err_text[:4000])
                 return
 
+            cleaned_text, directives = extract_file_directives(result.text)
+            attachment_errors: list[str] = []
+            for kind, raw_target in directives[:MAX_DIRECTIVES_PER_REPLY]:
+                validated, err = validate_outbound_file(raw_target, allowed_roots)
+                if validated is None:
+                    if err:
+                        attachment_errors.append(err)
+                    continue
+                await _deliver_validated_file(message, validated, prefer_photo=(kind == "photo"))
+
             dur_part = f"{result.duration:.1f}s" if result.duration is not None else "?s"
             tok_part = f"{result.tokens} tok" if result.tokens is not None else "? tok"
             footer = f"— {topic.model} · {dur_part} · {tok_part}"
-            body = result.text.strip() or "(порожня відповідь)"
+            body = cleaned_text or ("📎 Файл надіслано." if directives and not attachment_errors else "(порожня відповідь)")
+            if attachment_errors:
+                warnings_block = "\n".join(f"⚠️ {w}" for w in attachment_errors)
+                body = f"{body}\n\n{warnings_block}"
             full_text = f"{body}\n\n{footer}"
 
             if len(full_text) <= 3500:

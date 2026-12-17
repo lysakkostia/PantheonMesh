@@ -67,6 +67,7 @@ class Settings:
     MAX_PARALLEL: int
     DATA_DIR: Path
     ALLOWED_ROOTS: tuple[Path, ...]
+    ALLOWED_FILE_ROOTS: tuple[Path, ...] = ()
 
     @property
     def topics_dir(self) -> Path:
@@ -119,6 +120,20 @@ def load_settings(env_path: Path | None = None) -> Settings:
     if topics_root not in resolved_roots:
         resolved_roots.append(topics_root)
 
+    raw_file_roots = os.getenv("ALLOWED_FILE_ROOTS", "").strip()
+    if raw_file_roots:
+        file_entries = [item.strip() for item in raw_file_roots.split(";") if item.strip()]
+    else:
+        home = Path.home()
+        file_entries = [str(home / "Desktop"), str(home / "Downloads")]
+    resolved_file_roots: list[Path] = []
+    for entry in file_entries:
+        p = Path(os.path.expandvars(entry)).expanduser().resolve()
+        if p not in resolved_file_roots:
+            resolved_file_roots.append(p)
+    if topics_root not in resolved_file_roots:
+        resolved_file_roots.append(topics_root)
+
     return Settings(
         BOT_TOKEN=bot_token,
         OWNER_USER_ID=owner_user_id,
@@ -130,4 +145,5 @@ def load_settings(env_path: Path | None = None) -> Settings:
         MAX_PARALLEL=max_parallel,
         DATA_DIR=data_dir,
         ALLOWED_ROOTS=tuple(resolved_roots),
+        ALLOWED_FILE_ROOTS=tuple(resolved_file_roots),
     )

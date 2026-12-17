@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from aiogram.types import BufferedInputFile, Chat, Message
+from aiogram.types import BufferedInputFile, Chat, FSInputFile, Message
 
 from hermesmesh.agy_runner import AgyResult
 from hermesmesh.config import Settings
@@ -16,7 +16,7 @@ from hermesmesh.handlers import VALID_MODES, _is_within_allowed_roots, create_ro
 from hermesmesh.storage import get_topic, init_db
 
 
-def _make_settings(data_dir: Path, allowed_root: Path) -> Settings:
+def _make_settings(data_dir: Path, allowed_root: Path, file_roots: tuple[Path, ...] = ()) -> Settings:
     return Settings(
         BOT_TOKEN="",
         OWNER_USER_ID=100,
@@ -28,6 +28,7 @@ def _make_settings(data_dir: Path, allowed_root: Path) -> Settings:
         MAX_PARALLEL=2,
         DATA_DIR=data_dir,
         ALLOWED_ROOTS=(allowed_root.resolve(), (data_dir / "topics").resolve()),
+        ALLOWED_FILE_ROOTS=file_roots + ((data_dir / "topics").resolve(),),
     )
 
 
@@ -50,6 +51,7 @@ def _fake_message(text: str, chat_id: int = -100500, thread_id: int | None = 12)
     msg.reply_to_message = None
     msg.answer = AsyncMock(return_value=status_msg)
     msg.answer_document = AsyncMock()
+    msg.answer_photo = AsyncMock()
     return msg
 
 
@@ -171,6 +173,71 @@ class TestHandlers(unittest.IsolatedAsyncioTestCase):
             doc_arg = msg_prompt.answer_document.call_args.args[0]
             self.assertIsInstance(doc_arg, BufferedInputFile)
             self.assertEqual(doc_arg.filename, "answer.md")
+
+    async def test_send_command_and_agent_photo_directive(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            allowed_root = tmp_path / "projects"
+            allowed_root.mkdir()
+            desktop_dir = tmp_path / "Desktop"
+            desktop_dir.mkdir()
+            outside_dir = tmp_path / "secret"
+            outside_dir.mkdir()
+
+            penguin_png = desktop_dir / "penguin_cartoon.png"
+            penguin_png.write_bytes(b"\x89PNG\r\n\x1a\n")
+            notes_txt = desktop_dir / "notes.txt"
+            notes_txt.write_text("hello", encoding="utf-8")
+            secret_file = outside_dir / "pass.txt"
+            secret_file.write_text("secret", encoding="utf-8")
+
+            settings = _make_settings(tmp_path / "data", allowed_root, file_roots=(desktop_dir.resolve(),))
+            await init_db(settings)
+            router = create_router(settings)
+
+            # /send exact photo
+            msg_photo = _fake_message(f"/send {penguin_png}")
+            await _get_handler(router, "cmd_send")(msg_photo)
+            msg_photo.answer_photo.assert_awaited_once()
+            self.assertNotIn("message_thread_id", msg_photo.answer_photo.call_args.kwargs)
+            self.assertIsInstance(msg_photo.answer_photo.call_args.args[0], FSInputFile)
+
+            # /send exact document
+            msg_doc = _fake_message(f"/send {notes_txt}")
+            await _get_handler(router, "cmd_send")(msg_doc)
+            msg_doc.answer_document.assert_awaited_once()
+            self.assertNotIn("message_thread_id", msg_doc.answer_document.call_args.kwargs)
+
+            # /send by query substring
+            msg_query = _fake_message("/send penguin")
+            await _get_handler(router, "cmd_send")(msg_query)
+            msg_query.answer_photo.assert_awaited_once()
+
+            # /send outside whitelist rejected
+            msg_denied = _fake_message(f"/send {secret_file}")
+            await _get_handler(router, "cmd_send")(msg_denied)
+            self.assertIn("заборонено", msg_denied.answer.call_args.args[0])
+
+            # Agent prompt returning [SEND_PHOTO: ...] directive
+            fake_result = AgyResult(
+                ok=True,
+                text=f"Ось твій пінгвін!\n[SEND_PHOTO: {penguin_png}]",
+                conversation_id="conv-photo",
+                duration=1.2,
+                tokens=100,
+                raw_error="",
+            )
+            msg_prompt = _fake_message("скинь фото пінгвіна")
+            with patch("hermesmesh.handlers.run_prompt", new=AsyncMock(return_value=fake_result)) as mock_run:
+                await _get_handler(router, "handle_prompt")(msg_prompt)
+
+            self.assertIn("add_dirs", mock_run.call_args.kwargs)
+            status_msg = msg_prompt.answer.return_value
+            edited_text = status_msg.edit_text.call_args.args[0]
+            self.assertIn("Ось твій пінгвін!", edited_text)
+            self.assertNotIn("[SEND_PHOTO:", edited_text)
+            msg_prompt.answer_photo.assert_awaited_once()
+            self.assertNotIn("message_thread_id", msg_prompt.answer_photo.call_args.kwargs)
 
 
 if __name__ == "__main__":

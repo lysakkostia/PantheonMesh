@@ -101,15 +101,25 @@ class TestAgyRunner(unittest.IsolatedAsyncioTestCase):
         proc = _FakeProcess(0, b"log line\n" + payload + b"\n")
         settings = _make_settings()
 
-        with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=proc)) as mock_exec:
-            res = await agy_runner.run_prompt(
-                settings=settings,
-                prompt="Привіт",
-                cwd=".",
-                model="gemini-4-hydrogen-low",
-                mode="plan",
-                conversation_id="prev-1",
-            )
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd_dir = Path(tmp) / "cwd"
+            cwd_dir.mkdir()
+            extra_dir = Path(tmp) / "desktop"
+            extra_dir.mkdir()
+            missing_dir = Path(tmp) / "does_not_exist"
+
+            with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=proc)) as mock_exec:
+                res = await agy_runner.run_prompt(
+                    settings=settings,
+                    prompt="Привіт",
+                    cwd=cwd_dir,
+                    model="gemini-4-hydrogen-low",
+                    mode="plan",
+                    conversation_id="prev-1",
+                    add_dirs=(cwd_dir, extra_dir, missing_dir),
+                )
 
         self.assertTrue(res.ok)
         self.assertEqual(res.text, "Готово")
@@ -120,6 +130,10 @@ class TestAgyRunner(unittest.IsolatedAsyncioTestCase):
         self.assertIn("plan", called_args)
         self.assertIn("--conversation", called_args)
         self.assertIn("prev-1", called_args)
+        self.assertIn("--add-dir", called_args)
+        self.assertIn(str(extra_dir.resolve()), called_args)
+        self.assertNotIn(str(missing_dir), called_args)
+        self.assertEqual(called_args.count("--add-dir"), 1)
 
     async def test_run_prompt_error_and_timeout_kill(self) -> None:
         settings = _make_settings()

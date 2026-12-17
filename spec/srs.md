@@ -24,14 +24,15 @@ This Software Requirements Specification (SRS) defines the normative requirement
 4. Execution mode switching (`/mode`) and path-sandboxed project binding (`/project`) inside `AllowedRoots`.
 5. Non-blocking per-topic concurrency lock, bounded parallel subprocess semaphore, and session continuity via `agy -p --output-format json --conversation`.
 6. Telegram-safe plain-text formatting and automatic `.md` document attachment (`answer.md`) for responses exceeding 3500 characters.
+7. Outbound whitelisted file and photo delivery bridge (`/send` + `[SEND_PHOTO]`/`[SEND_FILE]` directives + `--add-dir`).
 
 #### Planned Roadmap (Controlled Future Increments):
 1. Hybrid Telegram + Antigravity Remote Control web handoff (`agy remote-control start`) sharing the same `ConversationId` (`REQ-FR-09`).
 2. Two-phase interactive plan approval with inline buttons and SDK tool hooks (`REQ-FR-10`).
 3. Voice message and video note (`video_note`) transcription via `ffmpeg` + `faster-whisper` (`REQ-FR-11`).
-4. Media workflows (receipt parsing, product photo catalog, whitelisted file sending) (`REQ-FR-12`).
-5. Multi-host worker routing (`@mac` / `@win`) with task leases (`REQ-FR-13`).
-6. Dual-repo Git + Google Drive synchronization (`REQ-FR-14`).
+4. Multi-host worker routing (`@mac` / `@win`) with task leases (`REQ-FR-13`).
+5. Dual-repo Git + Google Drive synchronization (`REQ-FR-14`).
+6. Life assistant media workflows: Turkish receipt parsing, product photo catalog, and personal `.md` trackers (`REQ-FR-15`).
 
 ### 1.3 Definitions, Acronyms, and Ubiquitous Language
 All domain concepts (`TopicState`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `WorkerNode`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
@@ -148,6 +149,13 @@ HermesMesh runs as a local long-polling Telegram bot daemon on the host workstat
   2. Executing `python -m hermesmesh` with an empty `BOT_TOKEN` shall print a clear Ukrainian error to `stderr` and exit with code `1`.
   3. `parse_duration_seconds` shall convert Go-style durations (`15m`, `60s`, `1h30m`, `500ms`) into seconds and fall back to `900.0` on invalid input.
 
+#### REQ-FR-12: Outbound Whitelisted File & Photo Delivery Bridge
+* **Description**: The system shall allow locating and sending photos and documents from whitelisted user/workspace directories to Telegram via direct `/send` commands or structured directives in `agy` responses.
+* **Acceptance Criteria**:
+  1. `ALLOWED_FILE_ROOTS` configuration (semicolon-separated dirs, defaulting to `Desktop` + `Downloads` + `DATA_DIR/topics`), with existing roots passed to `agy` via repeatable `--add-dir` (excluding `cwd`) so `agy` can locate requested files without disabling sandbox protections.
+  2. Direct zero-LLM `/send <path_or_query>` command: resolves exact path or performs bounded case-insensitive filename search (max depth 3, skipping `.git`, `.venv`, `node_modules`) across `[topic.project_path] + ALLOWED_FILE_ROOTS`, validates against the whitelist and Telegram size limits (50 MB document / 10 MB photo), and sends via `answer_photo` (for `.jpg`/`.jpeg`/`.png`/`.webp` <= 10 MB) or `answer_document`.
+  3. Agent outbound directive bridge: parses `[SEND_PHOTO: <abs_path>]` and `[SEND_FILE: <abs_path>]` lines from `agy` output (up to 5 per reply), strips directive lines from the visible message, validates each path against `[topic.project_path] + ALLOWED_FILE_ROOTS`, and delivers matching files/photos in the same topic (reporting per-file validation warnings if rejected).
+
 ---
 
 ### 3.2 Functional Requirements — Planned Roadmap
@@ -164,17 +172,11 @@ HermesMesh runs as a local long-polling Telegram bot daemon on the host workstat
 #### REQ-FR-11: Voice Messages & Video Notes Ingestion (Planned)
 * **Description**: The system shall download Telegram `voice` (`.ogg`) and `video_note` (`.mp4`) messages, extract audio via `ffmpeg`, transcribe speech with `faster-whisper`, echo the recognized text, and dispatch it as a topic prompt.
 
-#### REQ-FR-12: Media, File Transfer & Life Assistant Workflows (Planned)
-* **Description**: The system shall support Turkish receipt image parsing, product packaging catalog photos (Pillow preprocessing + originals), personal `.md` trackers (`nutrition.md`, `inventory.md`, `shopping.md`), and sending whitelisted workspace/user files and images to Telegram.
-* **Planned Acceptance Criteria**:
-  1. Configurable whitelisted file roots (`ALLOWED_FILE_ROOTS`, e.g., Desktop, Downloads, Projects) with optional `--add-dir` pass-through so `agy` can locate requested files without disabling sandbox protections.
-  2. Outbound Telegram media/file delivery bridge: a direct `/send <path>` command and a structured bot-parsed attachment directive (e.g., `[SEND_PHOTO: ...]` / `[SEND_FILE: ...]`) or local MCP tool so the bot validates the resolved path against `ALLOWED_FILE_ROOTS` and sends it via `answer_photo` / `answer_document` (respecting the 50 MB Bot API limit).
-
-#### REQ-FR-13: Multi-Host Worker Routing (Planned)
-* **Description**: The system shall route tasks between an always-on low-power node (`@mac`) and a workstation node (`@win`) via explicit topic defaults or `@host` tags, with lease locking and offline queueing.
-
 #### REQ-FR-14: Dual-Repo Git & Google Drive Sync (Planned)
 * **Description**: The system shall keep engine code in a public repository and personal state/configs in a private repository with scheduled/on-demand `/sync`, offloading heavy media to Google Drive.
+
+#### REQ-FR-15: Life Assistant Media & Receipt Workflows (Planned)
+* **Description**: The system shall support Turkish receipt image parsing, product packaging catalog photos (Pillow preprocessing + originals), and personal `.md` trackers (`nutrition.md`, `inventory.md`, `shopping.md`).
 
 ---
 

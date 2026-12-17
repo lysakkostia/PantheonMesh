@@ -16,8 +16,9 @@ HermesMesh is structured as a thin, resilient Python orchestration layer between
 | [`hermesmesh/config.py`](../hermesmesh/config.py) | Loads `.env` into immutable `Settings`, resolves `AGY_PATH`, `DATA_DIR`, `ALLOWED_ROOTS`, and parses Go-style durations (`parse_duration_seconds`). |
 | [`hermesmesh/security.py`](../hermesmesh/security.py) | `AccessControlMiddleware`: enforces `SetupMode` (`/id`-only when `OWNER_USER_ID` is empty) or strict `OWNER_USER_ID` + `ALLOWED_CHAT_ID` whitelist. |
 | [`hermesmesh/storage.py`](../hermesmesh/storage.py) | Async-wrapped SQLite persistence (`data/hermes.db`) storing per-topic `TopicState` keyed by `(chat_id, thread_id)`. |
-| [`hermesmesh/agy_runner.py`](../hermesmesh/agy_runner.py) | Subprocess wrapper for `agy models` (600s cache) and `agy -p --output-format json --conversation`, enforcing per-topic locks, `MAX_PARALLEL` semaphore, and kill-on-timeout. |
-| [`hermesmesh/handlers.py`](../hermesmesh/handlers.py) | `aiogram` router handling `/id`, `/start`, `/help`, `/status`, `/model`, `/mode`, `/project`, `/new`, and prompt execution with `answer.md` export for >3500-char replies. |
+| [`hermesmesh/agy_runner.py`](../hermesmesh/agy_runner.py) | Subprocess wrapper for `agy models` (600s cache) and `agy -p --output-format json --conversation`, enforcing per-topic locks, `MAX_PARALLEL` semaphore, `--add-dir`, and kill-on-timeout. |
+| [`hermesmesh/file_bridge.py`](../hermesmesh/file_bridge.py) | Whitelisted outbound media/file bridge: parses `[SEND_PHOTO]`/`[SEND_FILE]` directives, searches `ALLOWED_FILE_ROOTS`, and enforces path + Telegram size limits. |
+| [`hermesmesh/handlers.py`](../hermesmesh/handlers.py) | `aiogram` router handling `/id`, `/start`, `/help`, `/status`, `/model`, `/mode`, `/project`, `/send`, `/new`, and prompt execution with `answer.md` export and media attachments. |
 
 ---
 

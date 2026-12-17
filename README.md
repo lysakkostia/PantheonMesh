@@ -34,6 +34,7 @@ C:\Python314\python.exe -m venv .venv
 - `/model [id]` — інтерактивний вибір або пряме встановлення моделі
 - `/mode <plan|accept-edits|auto|default>` — режим виконання `agy`
 - `/project <шлях>` — прив'язати тему до директорії всередині `ALLOWED_ROOTS`
+- `/send <шлях|назва>` — знайти і надіслати файл або фото з дозволених папок (`ALLOWED_FILE_ROOTS`, за замовчуванням Desktop, Downloads і папка теми)
 - `/new` — скинути поточну сесію (`conversation_id`) і почати нову
 - `/help` — список команд
 

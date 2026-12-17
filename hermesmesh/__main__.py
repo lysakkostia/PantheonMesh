@@ -20,6 +20,7 @@ BOT_COMMANDS = [
     BotCommand(command="model", description="Обрати модель для теми"),
     BotCommand(command="mode", description="Режим agy (plan|accept-edits|auto|default)"),
     BotCommand(command="project", description="Прив'язати папку проєкту"),
+    BotCommand(command="send", description="Надіслати файл або фото з ПК"),
     BotCommand(command="new", description="Почати нову сесію в темі"),
     BotCommand(command="help", description="Довідка по командах"),
 ]
