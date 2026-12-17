@@ -33,6 +33,7 @@ This Software Requirements Specification (SRS) defines the normative requirement
 4. Multi-host worker routing (`@mac` / `@win`) with task leases (`REQ-FR-13`).
 5. Dual-repo Git + Google Drive synchronization (`REQ-FR-14`).
 6. Life assistant media workflows: Turkish receipt parsing, product photo catalog, and personal `.md` trackers (`REQ-FR-15`).
+7. Token optimization, per-topic context policies (`ephemeral` / `auto` / `sticky`), and deterministic PC-side hooks (`REQ-FR-16`).
 
 ### 1.3 Definitions, Acronyms, and Ubiquitous Language
 All domain concepts (`TopicState`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `WorkerNode`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
@@ -172,11 +173,22 @@ HermesMesh runs as a local long-polling Telegram bot daemon on the host workstat
 #### REQ-FR-11: Voice Messages & Video Notes Ingestion (Planned)
 * **Description**: The system shall download Telegram `voice` (`.ogg`) and `video_note` (`.mp4`) messages, extract audio via `ffmpeg`, transcribe speech with `faster-whisper`, echo the recognized text, and dispatch it as a topic prompt.
 
+#### REQ-FR-13: Multi-Host Worker Routing (Planned)
+* **Description**: The system shall route tasks between an always-on low-power node (`@mac`) and a workstation node (`@win`) via explicit topic defaults or `@host` tags, with lease locking and offline queueing.
+
 #### REQ-FR-14: Dual-Repo Git & Google Drive Sync (Planned)
 * **Description**: The system shall keep engine code in a public repository and personal state/configs in a private repository with scheduled/on-demand `/sync`, offloading heavy media to Google Drive.
 
 #### REQ-FR-15: Life Assistant Media & Receipt Workflows (Planned)
 * **Description**: The system shall support Turkish receipt image parsing, product packaging catalog photos (Pillow preprocessing + originals), and personal `.md` trackers (`nutrition.md`, `inventory.md`, `shopping.md`).
+
+#### REQ-FR-16: Token Optimization, Automatic Context Lifecycle & Deterministic Local Hooks (Planned)
+* **Description**: The system shall minimize token consumption and response latency by automating session lifecycle per topic and offloading deterministic discovery/formatting steps to local PC-side hooks before invoking `agy`.
+* **Planned Acceptance Criteria**:
+  1. Per-topic context policy (`/context <ephemeral|auto|sticky>`): `ephemeral` (e.g. `#btw` topics) never carries `conversation_id` across turns; `auto` automatically resets stale or bloated sessions (by idle timeout or token threshold) without manual user action from mobile; `sticky` preserves the session until `/new`.
+  2. Transparent token breakdown in the response footer (distinguishing total vs `cache_read_tokens`) plus optional one-tap `[🧹 Нова сесія]` button when context grows large.
+  3. First-turn-only runtime hint injection (append the file-bridge system hint only when starting a fresh session without `conversation_id`) and post-response text sanitization stripping raw `file:///` Markdown links from plain-text Telegram output.
+  4. Deterministic PC-side hooks & zero-LLM fast paths: `/ls [root]` with inline buttons to send recent files in 0 tokens, plus extensible pre-prompt / post-prompt local hooks (e.g. injecting recent Desktop/Downloads filenames or deterministic list/git shortcuts) to keep deterministic work on the PC instead of spending LLM turns.
 
 ---
 

@@ -12,7 +12,7 @@
 
 In accordance with **Specification-Driven Development (SDD)**, every module in `hermesmesh/`, every test suite in `tests/`, and every documentation artifact in `docs/` & `README.md` maps bidirectionally to a requirement in [`spec/srs.md`](srs.md):
 1. **Zero orphaned requirements**: All `9` MVP Functional Requirements (`REQ-FR-01`..`REQ-FR-08`, `REQ-FR-12`) and `4` Non-Functional Requirements (`REQ-NFR-01`..`REQ-NFR-04`) are verified by automated tests and gate scripts.
-2. **Tracked Roadmap**: Planned capabilities (`REQ-FR-09`..`REQ-FR-11`, `REQ-FR-13`..`REQ-FR-15`) are registered explicitly with `PLANNED` status so future increments follow `SPEC -> TEST -> CODE -> GATE`.
+2. **Tracked Roadmap**: Planned capabilities (`REQ-FR-09`..`REQ-FR-11`, `REQ-FR-13`..`REQ-FR-16`) are registered explicitly with `PLANNED` status so future increments follow `SPEC -> TEST -> CODE -> GATE`.
 3. **Automated Audit**: Verified programmatically via [`scripts/audit_rtm.py`](../scripts/audit_rtm.py) and [`scripts/gate_verify.py`](../scripts/gate_verify.py).
 
 ---
@@ -36,6 +36,7 @@ In accordance with **Specification-Driven Development (SDD)**, every module in `
 | **Multi-host worker routing (`@mac` / `@win`)** | `REQ-FR-13` | `HM-ROAD-05` | Topic host defaults, `@mac`/`@win` overrides, task leases, offline queue | `TBD (Roadmap)` | `TBD (Roadmap)` | `/host` / `@node` (planned) | `spec/srs.md` §3.2<br>`docs/architecture.md` §5 | **PLANNED** |
 | **Dual-repo Git & Google Drive sync** | `REQ-FR-14` | `HM-ROAD-06` | Public code repo vs private data repo, scheduled/on-demand `/sync`, Drive media | `TBD (Roadmap)` | `TBD (Roadmap)` | `/sync` (planned) | `spec/srs.md` §3.2 | **PLANNED** |
 | **Life assistant receipts & product catalog** | `REQ-FR-15` | `HM-ROAD-07` | Turkish receipt parsing, Pillow product photos, `nutrition.md`/`shopping.md` | `TBD (Roadmap)` | `TBD (Roadmap)` | Photo / life workflows (planned) | `spec/srs.md` §3.2 | **PLANNED** |
+| **Token optimization, context policies & local hooks** | `REQ-FR-16` | `HM-ROAD-08` | `/context ephemeral\|auto\|sticky`, cache footer, 1st-turn hint, `/ls`, pre/post hooks | `TBD (Roadmap)` | `TBD (Roadmap)` | `/context`, `/ls`, `[🧹 Нова сесія]` (planned) | `spec/srs.md` §3.2 | **PLANNED** |
 | **Zero shell injection & secret hygiene** | `REQ-NFR-01` | `HM-NFR-01` | Only `create_subprocess_exec`, no `--dangerously-skip-permissions`, `.env` gitignored | `tests/test_agy_runner.py`<br>`scripts/lint_convention.py` | `hermesmesh/agy_runner.py`<br>`.gitignore` | Internal security invariant | `docs/CODING_CONVENTION.md` §4 | **VERIFIED (PASS)** |
 | **Bounded subprocess timeouts & UTF-8 safety** | `REQ-NFR-02` | `HM-NFR-02` | Outer `wait_for` (`AGY_TIMEOUT + 60s`) with `proc.kill()`, `errors="replace"` | `tests/test_agy_runner.py` (`test_run_prompt_timeout_kills_process`) | `hermesmesh/agy_runner.py` (`_terminate_process`, `run_prompt`) | Internal reliability invariant | `docs/CODING_CONVENTION.md` §4 | **VERIFIED (PASS)** |
 | **Windows PowerShell `AllSigned` compatibility** | `REQ-NFR-03` | `HM-NFR-03` | Direct `.venv\Scripts\python.exe` and `agy.exe` invocation (no `.ps1`) | `scripts/gate_verify.py` | `hermesmesh/config.py`<br>`scripts/gate_verify.py` | Direct CLI execution | `docs/CODING_CONVENTION.md` §1<br>`README.md` §Встановлення | **VERIFIED (PASS)** |
@@ -47,5 +48,5 @@ In accordance with **Specification-Driven Development (SDD)**, every module in `
 
 * **MVP Functional Requirements:** `9 / 9` (`REQ-FR-01`..`REQ-FR-08`, `REQ-FR-12`, `100% VERIFIED (PASS)`).
 * **Non-Functional Requirements:** `4 / 4` (`REQ-NFR-01`..`REQ-NFR-04`, `100% VERIFIED (PASS)`).
-* **Roadmap Functional Requirements:** `6` (`REQ-FR-09`..`REQ-FR-11`, `REQ-FR-13`..`REQ-FR-15`, `PLANNED`).
+* **Roadmap Functional Requirements:** `7` (`REQ-FR-09`..`REQ-FR-11`, `REQ-FR-13`..`REQ-FR-16`, `PLANNED`).
 * **Orphaned Requirements / Unreferenced Test Suites / Broken File Links:** `0` (enforced by `scripts/audit_rtm.py`).
