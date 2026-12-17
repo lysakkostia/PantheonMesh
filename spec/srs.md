@@ -165,7 +165,10 @@ HermesMesh runs as a local long-polling Telegram bot daemon on the host workstat
 * **Description**: The system shall download Telegram `voice` (`.ogg`) and `video_note` (`.mp4`) messages, extract audio via `ffmpeg`, transcribe speech with `faster-whisper`, echo the recognized text, and dispatch it as a topic prompt.
 
 #### REQ-FR-12: Media, File Transfer & Life Assistant Workflows (Planned)
-* **Description**: The system shall support Turkish receipt image parsing, product packaging catalog photos (Pillow preprocessing + originals), personal `.md` trackers (`nutrition.md`, `inventory.md`, `shopping.md`), and sending whitelisted workspace files to Telegram.
+* **Description**: The system shall support Turkish receipt image parsing, product packaging catalog photos (Pillow preprocessing + originals), personal `.md` trackers (`nutrition.md`, `inventory.md`, `shopping.md`), and sending whitelisted workspace/user files and images to Telegram.
+* **Planned Acceptance Criteria**:
+  1. Configurable whitelisted file roots (`ALLOWED_FILE_ROOTS`, e.g., Desktop, Downloads, Projects) with optional `--add-dir` pass-through so `agy` can locate requested files without disabling sandbox protections.
+  2. Outbound Telegram media/file delivery bridge: a direct `/send <path>` command and a structured bot-parsed attachment directive (e.g., `[SEND_PHOTO: ...]` / `[SEND_FILE: ...]`) or local MCP tool so the bot validates the resolved path against `ALLOWED_FILE_ROOTS` and sends it via `answer_photo` / `answer_document` (respecting the 50 MB Bot API limit).
 
 #### REQ-FR-13: Multi-Host Worker Routing (Planned)
 * **Description**: The system shall route tasks between an always-on low-power node (`@mac`) and a workstation node (`@win`) via explicit topic defaults or `@host` tags, with lease locking and offline queueing.
