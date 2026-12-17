@@ -1,68 +1,70 @@
+**English** | [Українська](README.uk.md)
+
 # PantheonMesh
 
-Telegram-бот на **Python + aiogram 3** для керування **Antigravity CLI (`agy`)** з розмежуванням по темах супергрупи (кожна тема = окремий проєкт, модель, профіль агента та сесія).
+A **Python + aiogram 3** Telegram bot for orchestrating **Antigravity CLI (`agy`)** with per-topic isolation in a Telegram supergroup (each forum topic = its own project directory, model, agent profile, and session).
 
-## Вимоги
-- Windows із встановленим Antigravity CLI (`agy.exe`)
-- Python 3.14 (`C:\Python314\python.exe`, перевірено для `.venv`)
+## Requirements
+- Windows with Antigravity CLI (`agy.exe`) installed
+- Python 3.14 (`C:\Python314\python.exe`, verified for `.venv`)
 
-## Встановлення середовища
+## Environment Setup
 ```powershell
 C:\Python314\python.exe -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
-*(У PowerShell не запускайте `.ps1` скрипти активації — викликайте `.venv\Scripts\python.exe` напряму.)*
+*(Do not run `.ps1` activation scripts in PowerShell — invoke `.venv\Scripts\python.exe` directly.)*
 
-## Налаштування Telegram-бота
-1. У `@BotFather` виконайте `/newbot`, задайте назву та username і скопіюйте токен.
-2. Там же виконайте `/setprivacy` → виберіть вашого бота → **Disable** (щоб бот бачив повідомлення в темах без `@згадки`).
-3. Додайте бота у вашу супергрупу з темами і надайте йому права **адміністратора**.
-4. Створіть `.env` із шаблону та впиши `BOT_TOKEN` (поле `OWNER_USER_ID` поки залиште порожнім):
+## Telegram Bot Setup
+1. In `@BotFather`, run `/newbot`, choose a display name and username, and copy the bot token.
+2. Also in `@BotFather`, run `/setprivacy` → select your bot → **Disable** (so the bot can read topic messages without `@mention`).
+3. Add the bot to your forum-enabled supergroup and grant it **administrator** rights.
+4. Create `.env` from the template and fill in `BOT_TOKEN` (leave `OWNER_USER_ID` empty for now):
    ```powershell
    copy .env.example .env
    ```
-5. Запустіть бота:
+5. Start the bot:
    ```powershell
    .venv\Scripts\python.exe -m pantheonmesh
    ```
-6. Надішліть `/id` у будь-якій темі супергрупи — скопіюйте `user_id` у `OWNER_USER_ID` та `chat_id` у `ALLOWED_CHAT_ID` у файлі `.env`, після чого перезапустіть бота.
-7. Спробуйте в темі `/model`, виберіть модель і напишіть задачу. Для прив'язки теми до репозиторію використовуйте `/project S:\programiren\<репозиторій>`.
+6. Send `/id` in any topic of the supergroup — copy `user_id` into `OWNER_USER_ID` and `chat_id` into `ALLOWED_CHAT_ID` in `.env`, then restart the bot.
+7. Run `/model` in a topic, pick a model, and send a task. Bind a topic to a local repository with `/project S:\programiren\<repo>`.
 
-## Команди бота
-- `/id` — показати `user_id`, `chat_id` і `thread_id` поточної теми
-- `/status` — стан теми (папка, модель, режим, `conversation_id`, зайнятість)
-- `/model [id]` — інтерактивний вибір або пряме встановлення моделі
-- `/mode <plan|accept-edits|auto|default>` — режим виконання `agy`
-- `/project <шлях>` — прив'язати тему до директорії всередині `ALLOWED_ROOTS`
-- `/send <шлях|назва>` — знайти і надіслати файл або фото з дозволених папок (`ALLOWED_FILE_ROOTS`, за замовчуванням Desktop, Downloads і папка теми)
-- `/ls [фільтр]` — показати останні файли з дозволених папок із кнопками миттєвої відправки (без витрати токенів)
-- `/git_status` — стан git у прив'язаній папці проєкту (без витрати токенів)
-- `/diff [stat]` — перегляд `git diff` (або `--stat`) у проєкті
-- `/list [файл] [add|done|rm <текст>]` — швидке керування Markdown-списком (за замовчуванням `shopping.md`)
-- `/context [ephemeral|auto|sticky]` — політика збереження контексту теми
-- `/plan <задача>` — сформувати план (`--mode plan`) з інтерактивними кнопками `[✅ Виконати]`, `[✏️ Правки]`, `[❌ Скасувати]`
-- `/cancel` — скасувати активний план у поточній темі
-- `/web` — статус `agy remote-control` і кнопка переходу у Web-інтерфейс для поточної сесії
-- `/new` — скинути поточну сесію (`conversation_id`) і почати нову
-- `/help` — список команд
+## Bot Commands
+- `/id` — show `user_id`, `chat_id`, and `thread_id` of the current topic
+- `/status` — show topic state (directory, model, mode, `conversation_id`, lock status)
+- `/model [id]` — interactive model picker or direct model selection
+- `/mode <plan|accept-edits|auto|default>` — set `agy` execution mode
+- `/project <path>` — bind the topic to a directory inside `ALLOWED_ROOTS`
+- `/send <path|name>` — find and send a file or photo from allowed directories (`ALLOWED_FILE_ROOTS`, defaulting to Desktop, Downloads, and the topic folder)
+- `/ls [filter]` — list recent files from allowed directories with 1-tap send buttons (zero LLM tokens)
+- `/git_status` — show git status in the bound project directory (zero LLM tokens)
+- `/diff [stat]` — view `git diff` (or `--stat`) in the project
+- `/list [file] [add|done|rm <text>]` — manage a Markdown checklist quickly (defaults to `shopping.md`)
+- `/context [ephemeral|auto|sticky]` — configure the topic's context retention policy
+- `/plan <task>` — generate a plan (`--mode plan`) with interactive approval buttons `[✅ Виконати]` (Execute), `[✏️ Правки]` (Revise), `[❌ Скасувати]` (Cancel)
+- `/cancel` — cancel the active pending plan in the current topic
+- `/web` — show `agy remote-control` status and a button to open the current session in the Web UI
+- `/new` — reset the current session (`conversation_id`) and start fresh
+- `/help` — show available commands
 
-## SDD Документація та контроль якості (Gate)
-Проєкт ведеться за методологією **Specification-Driven Development (SDD)** (приватні локальні файли агентських процесів `GEMINI.md` та `.agents/` винесено в `.gitignore`):
-- [spec/srs.md](spec/srs.md) — специфікація вимог (`SRS-PANTHEONMESH-2026-V1`, MVP + Roadmap)
-- [spec/glossary.md](spec/glossary.md) — словник доменних термінів
-- [spec/traceability_matrix.md](spec/traceability_matrix.md) — двостороння матриця трасування вимог (RTM)
-- [docs/CODING_CONVENTION.md](docs/CODING_CONVENTION.md) — стандарти Python-коду та безпеки
-- [docs/architecture.md](docs/architecture.md) — архітектура системи, схема БД та модель паралелізму
-- [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — посібник користувача та налаштування власного бота
-- [logs/spec_gate_decision.md](logs/spec_gate_decision.md) — рішення SDD Gate (`SPEC-GATE-01`)
+## SDD Documentation & Quality Gate
+The project follows **Specification-Driven Development (SDD)** (local agent process files `GEMINI.md` and `.agents/` are excluded via `.gitignore`):
+- [spec/srs.md](spec/srs.md) — Software Requirements Specification (`SRS-PANTHEONMESH-2026-V1`, MVP + Roadmap)
+- [spec/glossary.md](spec/glossary.md) — domain ubiquitous language glossary
+- [spec/traceability_matrix.md](spec/traceability_matrix.md) — bidirectional Requirements Traceability Matrix (RTM)
+- [docs/CODING_CONVENTION.md](docs/CODING_CONVENTION.md) — Python coding and security standards
+- [docs/architecture.md](docs/architecture.md) — system architecture, database schema, and concurrency model
+- [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — user guide and self-hosted bot setup
+- [logs/spec_gate_decision.md](logs/spec_gate_decision.md) — SDD Gate decision record (`SPEC-GATE-01`)
 
-Перевірка тестів та SDD Gate:
+Run unit tests and the SDD Gate:
 ```powershell
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 .venv\Scripts\python.exe scripts/gate_verify.py
 ```
 
-Локальні контекстні хуки та утиліти (`REQ-FR-16`, придатні для перевикористання в будь-якому репозиторії):
+Local context hooks and utilities (`REQ-FR-16`, reusable across any repository):
 ```powershell
 .venv\Scripts\python.exe -m pantheonmesh.local_hooks --install-global
 .venv\Scripts\python.exe -m pantheonmesh.local_hooks --install-workspace S:\path\to\other-repo

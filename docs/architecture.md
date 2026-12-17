@@ -1,3 +1,5 @@
+**English** | [Українська](architecture.uk.md)
+
 # Architecture Overview — PantheonMesh
 
 **Document Identifier:** `ARCH-PANTHEONMESH-2026-V1`  

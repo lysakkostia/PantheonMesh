@@ -1,89 +1,91 @@
-# Посібник користувача — PantheonMesh
+**English** | [Українська](USER_GUIDE.uk.md)
 
-**PantheonMesh** — це персональний self-hosted оркестратор. Усі файли, сесії та база даних (`data/pantheon.db`) зберігаються локально на вашому ПК, а Telegram використовується лише як зручний мобільний інтерфейс.
+# User Guide — PantheonMesh
 
----
-
-## 1. Модель безпеки: 1 користувач = 1 власний бот
-
-- Кожен користувач приблизно за 1 хвилину створює **власного одного бота** у `@BotFather` під свій ПК.
-- **Ніколи не передавайте свій `BOT_TOKEN` іншим людям:** один токен обслуговує лише один активний процес (`polling`), а власник токена може читати оновлення з вашої групи.
-- Після налаштування `.env` (`OWNER_USER_ID` та `ALLOWED_CHAT_ID`) бот на рівні middleware ігнорує будь-які сторонні повідомлення та чати.
+**PantheonMesh** is a personal self-hosted orchestrator. All files, sessions, and the SQLite database (`data/pantheon.db`) stay locally on your PC, while Telegram acts solely as a convenient mobile control surface.
 
 ---
 
-## 2. Покрокове налаштування Telegram
+## 1. Security Model: 1 User = 1 Personal Bot
 
-1. **Створіть бота:** у `@BotFather` виконайте `/newbot`, задайте назву (можна просто `Pantheon`) та вільний `@username`, скопіюйте `BOT_TOKEN`.
-2. **Вимкніть Group Privacy:** там же виконайте `/setprivacy` → виберіть вашого бота → **Disable** (щоб бот бачив повідомлення у темах супергрупи без `@згадки`).
-3. **Створіть приватну супергрупу з темами:** у налаштуваннях групи увімкніть **Теми (Topics)**, додайте свого бота та видайте йому права **адміністратора**.
-4. **Забороніть додавання в чужі групи:** після того як додали бота у свою супергрупу, виконайте у `@BotFather` `/setjoingroups` → виберіть свого бота → **Disable**, щоб сторонні користувачі не могли додавати ваш інстанс у чужі чати.
-5. **Запустіть у setup-режимі та прив'яжіть ID:**
-   - Скопіюйте `.env.example` у `.env` і впишіть `BOT_TOKEN` (поля `OWNER_USER_ID` і `ALLOWED_CHAT_ID` поки залиште порожніми).
-   - Запустіть `.venv\Scripts\python.exe -m pantheonmesh`.
-   - Надішліть `/id` у будь-якій темі групи, скопіюйте `user_id` в `OWNER_USER_ID` та `chat_id` в `ALLOWED_CHAT_ID` у `.env`, після чого перезапустіть бота.
+- Each user creates **their own single bot** in `@BotFather` in about one minute for their own PC.
+- **Never share your `BOT_TOKEN` with anyone else:** a single token supports only one active `polling` process, and anyone holding the token can read updates from your group.
+- Once `.env` (`OWNER_USER_ID` and `ALLOWED_CHAT_ID`) is configured, middleware silently drops all updates from unauthorized users or chats.
 
 ---
 
-## 3. Щоденні команди
+## 2. Step-by-Step Telegram Setup
 
-- `/id` — показати `user_id`, `chat_id` і `thread_id` поточної теми.
-- `/status` — поточна папка, модель, режим, `conversation_id` та зайнятість теми.
-- `/model [id]` — інтерактивний вибір або перемикання моделі (Gemini / Claude / Orchestrator) для конкретної теми.
-- `/mode <plan|accept-edits|auto|default>` — режим виконання `agy`.
-- `/project <шлях>` — прив'язати тему до проєкту всередині `ALLOWED_ROOTS` (скидає стару сесію).
-- `/send <шлях|назва>` — миттєво надіслати файл або фото з дозволених папок (`ALLOWED_FILE_ROOTS`, за замовчуванням Desktop, Downloads і папка теми) без витрати токенів.
-- `/ls [фільтр]` — список останніх файлів із дозволених папок і 2-колонкові кнопки для швидкого надсилання в Telegram без виклику LLM.
-- `/git_status` — миттєво показати `git status -sb` у прив'язаній папці проєкту.
-- `/diff [stat]` — переглянути `git diff` (або компактний `--stat`) без витрати токенів.
-- `/list [файл] [add|done|rm <текст>]` — локально оновити Markdown-список у темі (за замовчуванням `shopping.md`).
-- `/context [ephemeral|auto|sticky]` — вибрати політику сесії для теми: `ephemeral` (без історії), `auto` (автоскидання за таймаутом/токенами) або `sticky` (з кнопкою `[🧹 Нова сесія]`).
-- `/plan <задача>` — двофазне планування: спочатку `agy --mode plan` формує покроковий план із кнопками `[✅ Виконати]`, `[✏️ Правки]`, `[❌ Скасувати]`, і лише після підтвердження виконує зміни.
-- `/cancel` — скасувати активний план у поточній темі.
-- `/web` — статус `agy remote-control` та кнопка **`🌐 Відкрити в Web`** для продовження сесії на [antigravity.google.com](https://antigravity.google.com).
-- `/new` — скинути `conversation_id` і почати чисту розмову в темі.
-- `/help` — коротка довідка.
+1. **Create a bot:** in `@BotFather`, run `/newbot`, choose a name (e.g., `Pantheon`) and an available `@username`, then copy `BOT_TOKEN`.
+2. **Disable Group Privacy:** in `@BotFather`, run `/setprivacy` → select your bot → **Disable** (so the bot can see messages in supergroup topics without `@mention`).
+3. **Create a private forum supergroup:** enable **Topics** in group settings, add your bot, and grant it **administrator** permissions.
+4. **Block adding the bot to other groups:** after adding the bot to your supergroup, run `/setjoingroups` in `@BotFather` → select your bot → **Disable**, preventing outsiders from adding your instance to other chats.
+5. **Start in Setup Mode and bind IDs:**
+   - Copy `.env.example` to `.env` and fill in `BOT_TOKEN` (leave `OWNER_USER_ID` and `ALLOWED_CHAT_ID` empty for now).
+   - Run `.venv\Scripts\python.exe -m pantheonmesh`.
+   - Send `/id` in any topic of your group, copy `user_id` to `OWNER_USER_ID` and `chat_id` to `ALLOWED_CHAT_ID` in `.env`, then restart the bot.
 
 ---
 
-## 4. Сповіщення в Telegram про завершення чатів (App / IDE / CLI)
+## 3. Daily Commands
 
-Щоб отримувати в супергрупу миттєве сповіщення, коли будь-який чат в **Antigravity App**, **Antigravity IDE** або **Antigravity CLI** завершує хід (`Stop`) або ставить уточнювальне питання (`ask_question`) і чекає вводу:
+- `/id` — display `user_id`, `chat_id`, and `thread_id` for the current topic.
+- `/status` — display the topic's directory, model, mode, `conversation_id`, and lock status.
+- `/model [id]` — interactive picker or direct model switch (Gemini / Claude / Orchestrator) for the current topic.
+- `/mode <plan|accept-edits|auto|default>` — set the `agy` execution mode.
+- `/project <path>` — bind the topic to a project directory inside `ALLOWED_ROOTS` (resets the previous session).
+- `/send <path|name>` — immediately send a file or photo from allowed directories (`ALLOWED_FILE_ROOTS`, defaulting to Desktop, Downloads, and the topic folder) without spending LLM tokens.
+- `/ls [filter]` — list recent files from allowed directories with 2-column buttons for instant delivery to Telegram without calling an LLM.
+- `/git_status` — show `git status -sb` in the bound project folder immediately.
+- `/diff [stat]` — inspect `git diff` (or compact `--stat`) without spending tokens.
+- `/list [file] [add|done|rm <text>]` — update a local Markdown checklist in the topic (defaults to `shopping.md`).
+- `/context [ephemeral|auto|sticky]` — choose the topic's session retention policy: `ephemeral` (no history), `auto` (auto-reset on idle timeout or token threshold), or `sticky` (with a `[🧹 Нова сесія]` (New session) button).
+- `/plan <task>` — two-phase planning: `agy --mode plan` first produces a step-by-step plan with `[✅ Виконати]` (Execute), `[✏️ Правки]` (Revise), `[❌ Скасувати]` (Cancel) buttons and applies changes only after approval.
+- `/cancel` — cancel the active pending plan in the current topic.
+- `/web` — show `agy remote-control` status and the **`🌐 Відкрити в Web`** (Open in Web) button to continue the session on [antigravity.google.com](https://antigravity.google.com).
+- `/new` — clear `conversation_id` and start a fresh conversation in the topic.
+- `/help` — show concise command help.
 
-1. У `.env` переконайтеся, що задано `BOT_TOKEN` і `ALLOWED_CHAT_ID` (або `OWNER_USER_ID`). За бажанням додайте:
-   - `REMOTE_CONTROL_APP_INSTANCE_ID=<id>` — для прямого посилання `🌐 Відкрити в Web` у сповіщеннях з Antigravity App;
-   - `NOTIFY_THREAD_ID=<thread_id>` — ID конкретної теми для сповіщень (якщо порожньо — надходить у General);
-   - `NOTIFY_ROUTE_BY_PROJECT=true` — автоматично маршрутизувати сповіщення у тему, прив'язану до відповідного проєкту (`/project`);
-   - `NOTIFY_INCLUDE_USAGE=true` — додавати залишок квот (`Gemini` та `Claude/GPT` на `5h` і `7d`) з `agy usage --json` (увімкнено за замовчуванням).
-2. Створіть окрему тему-чергу (наприклад, `🔔 Черга`) або активуйте глобальний lifecycle-хук у `~/.gemini/config/hooks.json` (при запуску `python -m pantheonmesh` хук також синхронізується автоматично):
+---
+
+## 4. Telegram Notifications for Chat Completion (App / IDE / CLI)
+
+To receive an instant notification in your supergroup whenever any chat in **Antigravity App**, **Antigravity IDE**, or **Antigravity CLI** finishes a turn (`Stop`) or asks a clarifying question (`ask_question`) and waits for input:
+
+1. In `.env`, verify `BOT_TOKEN` and `ALLOWED_CHAT_ID` (or `OWNER_USER_ID`) are set. Optionally configure:
+   - `REMOTE_CONTROL_APP_INSTANCE_ID=<id>` — enables direct `🌐 Відкрити в Web` (Open in Web) links for Antigravity App notifications;
+   - `NOTIFY_THREAD_ID=<thread_id>` — target topic ID for alerts (defaults to General if empty);
+   - `NOTIFY_ROUTE_BY_PROJECT=true` — automatically route alerts to the topic bound to the matching project (`/project`);
+   - `NOTIFY_INCLUDE_USAGE=true` — include remaining quota limits (`Gemini` and `Claude/GPT` `5h` / `7d`) from `agy usage --json` (enabled by default).
+2. Create a dedicated queue topic (for example, `🔔 Черга`) or install the global lifecycle hook in `~/.gemini/config/hooks.json` (starting `python -m pantheonmesh` also syncs the hook automatically):
    ```powershell
    .venv\Scripts\python.exe -m pantheonmesh.notify_hook --create-topic "🔔 Черга"
    .venv\Scripts\python.exe -m pantheonmesh.notify_hook --install-global
    ```
-3. Перевірте доставку в Telegram:
+3. Verify delivery to Telegram:
    ```powershell
    .venv\Scripts\python.exe -m pantheonmesh.notify_hook --test-notify
    ```
-*(За потреби вимкнути тимчасово без видалення хука можна через `NOTIFY_ENABLED=false` у `.env`, або повністю видалити через `--uninstall-global`.)*
+*(To disable alerts temporarily without removing the hook, set `NOTIFY_ENABLED=false` in `.env`, or remove the hook completely with `--uninstall-global`.)*
 
 ---
 
-## 5. Контекстні хуки та локальний CLI для будь-яких проєктів (`REQ-FR-16`)
+## 5. Context Hooks & Local CLI for Any Project (`REQ-FR-16`)
 
-Модуль `pantheonmesh.local_hooks` дозволяє використовувати ті самі оптимізації як у Telegram, так і в локальних сесіях **Antigravity App / IDE / CLI** для будь-якого репозиторію на ПК:
+The `pantheonmesh.local_hooks` module brings the same optimizations to both Telegram and local **Antigravity App / IDE / CLI** sessions across any repository on your PC:
 
-1. **Автоінжекція контексту та контроль бюджету кроків (`hooks.json`):**
-   - `SessionStart` автоматично додає компактний знімок репозиторію (`git`-гілка, ключові файли, останні зміни) без зайвих tool-викликів.
-   - `PreInvocation` одноразово нагадує про `/compact` або новий чат і `.agents/handover.md`, коли сесія перевищує `LOCAL_CONTEXT_BUDGET_STEPS` (за замовчуванням `35`).
+1. **Auto-injected context & step-budget guard (`hooks.json`):**
+   - `SessionStart` automatically injects a compact repository snapshot (git branch, key files, recent changes) without extra tool calls.
+   - `PreInvocation` emits a one-time reminder about `/compact` or starting a new chat and updating `.agents/handover.md` once a session reaches `LOCAL_CONTEXT_BUDGET_STEPS` (default `35`).
    ```powershell
    .venv\Scripts\python.exe -m pantheonmesh.local_hooks --install-global
    .venv\Scripts\python.exe -m pantheonmesh.local_hooks --install-workspace S:\programiren\OtherProject
    ```
-2. **Швидкі zero-token CLI-утиліти для розробки:**
+2. **Fast zero-token CLI utilities for development:**
    ```powershell
    .venv\Scripts\python.exe -m pantheonmesh.local_hooks snapshot .
    .venv\Scripts\python.exe -m pantheonmesh.local_hooks recent . --limit 10
    .venv\Scripts\python.exe -m pantheonmesh.local_hooks git-status .
    .venv\Scripts\python.exe -m pantheonmesh.local_hooks diff . --stat
-   .venv\Scripts\python.exe -m pantheonmesh.local_hooks list .\shopping.md add "Молоко"
+   .venv\Scripts\python.exe -m pantheonmesh.local_hooks list .\shopping.md add "Milk"
    ```

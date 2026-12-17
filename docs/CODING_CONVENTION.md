@@ -1,3 +1,5 @@
+**English** | [Українська](CODING_CONVENTION.uk.md)
+
 # Coding Convention — PantheonMesh
 
 **Document Identifier:** `CONV-PANTHEONMESH-2026-V1`  

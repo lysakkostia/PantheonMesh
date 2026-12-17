@@ -2,7 +2,7 @@
 ## PantheonMesh — Telegram-First Multi-Topic Orchestrator over Antigravity CLI
 
 **Document Identifier:** `SRS-PANTHEONMESH-2026-V1`  
-**Document Version:** `1.3.0`  
+**Document Version:** `1.4.0`  
 **Document Status:** Approved MVP Baseline + Tracked Roadmap (`SPEC-GATE-01`)  
 **Standard Compliance:** IEEE Std 830-1998 / ISO/IEC/IEEE 29148:2018  
 **Repository Path:** `PantheonMesh/spec/srs.md`  
@@ -29,6 +29,7 @@ This Software Requirements Specification (SRS) defines the normative requirement
 9. Two-phase interactive plan approval with inline buttons (`/plan`, `/cancel`, `[✅ Виконати]`, `[✏️ Правки]`, `[❌ Скасувати]`) and typed execution hooks (`REQ-FR-10`).
 10. Cross-surface Antigravity turn-completion and input-wait Telegram notifications via native `hooks.json` with 1-tap Remote Control handoff (`REQ-FR-20`).
 11. Token optimization, automatic per-topic context lifecycle (`ephemeral` / `auto` / `sticky`), zero-token local/Telegram fast-path commands (`/ls`, `/git_status`, `/diff`, `/list`), and reusable Antigravity `SessionStart`/`PreInvocation` hooks + multi-project CLI (`REQ-FR-16`).
+12. Bilingual user-facing documentation: English primary (`README.md`, `docs/*.md`) with synchronized Ukrainian mirrors (`README.uk.md`, `docs/*.uk.md`), language switcher headers, and automated pair/link auditing (`REQ-FR-21`).
 
 #### Planned Roadmap (Controlled Future Increments):
 1. Voice message and video note (`video_note`) transcription via `ffmpeg` + `faster-whisper` (`REQ-FR-11`).
@@ -38,8 +39,7 @@ This Software Requirements Specification (SRS) defines the normative requirement
 5. Programmatic forum topic provisioning (`create_forum_topic`) & per-topic rule profiles (e.g. `Ration.md`, `context_policy`, silent notes mode) (`REQ-FR-17`).
 6. Pantheon specialized god personas (`AgentProfile`) and optional multi-avatar Telegram `PersonaBot` delivery (`REQ-FR-18`).
 7. Safe Markdown-to-Telegram HTML formatting (`###`, `**bold**`, code blocks) with automatic plain-text fallback (`REQ-FR-19`).
-8. Bilingual documentation (English primary + Ukrainian `*.uk.md` siblings) (`REQ-FR-21`).
-9. Selectable bot interface language (`uk` / `en`) via i18n catalog and `/lang` (`REQ-FR-22`).
+8. Selectable bot interface language (`uk` / `en`) via i18n catalog and `/lang` (`REQ-FR-22`).
 
 ### 1.3 Definitions, Acronyms, and Ubiquitous Language
 All domain concepts (`TopicState`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `PendingPlan`, `PlanHookRegistry`, `ContextPolicy`, `ContextHookToolkit`, `WorkspaceSnapshot`, `AgentProfile`, `PersonaBot`, `WorkerNode`, `LifecycleNotifyHook`, `PantheonVault`, `DeviceProfile`, `MediaIndex`, `SyncCluster`, `LocaleCatalog`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
@@ -208,6 +208,14 @@ PantheonMesh runs as a local long-polling Telegram bot daemon on the host workst
   4. **Post-Run Sanitization, Token Breakdown & Git Summary**: Strip raw `file:///` Markdown links (rewriting `file:///` link targets to their label or basename) while preserving HTTP/HTTPS links; parse `input_tokens`, `output_tokens`, and `cache_read_tokens` in `AgyResult` and render `new / cached tok` in the footer when cache metrics are present; optionally append a compact 1-line `git status` note in bound git repositories when `POST_RUN_GIT_STATUS=true`.
   5. **Reusable Local Antigravity Hook & Multi-Project CLI (`pantheonmesh/local_hooks.py`)**: Native fail-open `hooks.json` (`pantheonmesh-context`) supporting `SessionStart` (injects a compact zero-tool-call `WorkspaceSnapshot` via strict protojson `injectSteps`) and debounced `PreInvocation` (gated on `invocationNum == 0`, persisting threshold state in `<artifactDirectoryPath>/scratch/.pantheon_context_hook.json`, emitting a one-time `/compact` / `.agents/handover.md` budget notice once `initialNumSteps >= LOCAL_CONTEXT_BUDGET_STEPS`). Skips child subagents and `PANTHEONMESH_ORIGIN=telegram`. Provides non-destructive `--install-global`, `--install-workspace [PATH]`, `--uninstall-global`, `--uninstall-workspace [PATH]`, idempotent startup sync, plus standalone zero-token CLI subcommands (`snapshot`, `recent`, `git-status`, `diff`, `list`, `sanitize`) reusable in any project.
 
+#### REQ-FR-21: Bilingual Documentation — English Primary + Ukrainian Mirror
+* **Description**: The system shall provide user-facing documentation in English as the primary version alongside synchronized Ukrainian (`*.uk.md`) mirror files.
+* **Acceptance Criteria**:
+  1. `README.md` is English (primary) and the synchronized Ukrainian version lives at `README.uk.md`; both document all registered bot commands.
+  2. Every user-facing guide in `docs/` (`docs/USER_GUIDE.md`, `docs/architecture.md`, `docs/CODING_CONVENTION.md`, and any future `docs/*.md`) has a matching `*.uk.md` sibling; `spec/` remains English-only as the Single Source of Truth (SSOT).
+  3. Each bilingual pair starts within its top lines with a relative-link language switcher (`English | Українська`, linking to `<stem>.uk.md` on English files and to `<stem>.md` on Ukrainian files).
+  4. `scripts/audit_docs.py` verifies that every user-facing doc has a matching `*.uk.md` sibling (with no orphaned `*.uk.md` files and no `*.uk.md` files under `spec/`), validates the switcher links, audits relative links across all Markdown files including `README.uk.md` and `docs/*.uk.md`, and checks bot command coverage in both `README.md` and `README.uk.md`.
+
 ---
 
 ### 3.2 Functional Requirements — Planned Roadmap
@@ -221,14 +229,6 @@ PantheonMesh runs as a local long-polling Telegram bot daemon on the host workst
   4. **Media Path Index (`MediaIndex`)**: A lightweight index file inside `PantheonVault` (e.g., `media_index.md` or `.jsonl`) maps each media item to its logical folder, Drive path, local path(s), date, tags, and short description so LLMs and zero-token `/ls` / `/send` locate files quickly without scanning disks or losing folder context.
   5. **SQLite Safety**: Live `data/pantheon.db` is never placed inside a cloud-synced folder. Backups use `sqlite3` `Connection.backup()` snapshots uploaded to `PantheonMedia/backups/`.
   6. **Safety & Configuration**: Sync is opt-in (`SYNC_ENABLED`), vault/media roots must remain within `ALLOWED_ROOTS` / `ALLOWED_FILE_ROOTS`, sync failures are fail-open (never blocking replies), and credentials are never logged.
-
-#### REQ-FR-21: Bilingual Documentation — English Primary + Ukrainian Mirror (Planned)
-* **Description**: The system shall provide user-facing documentation in English as the primary version alongside synchronized Ukrainian (`*.uk.md`) mirror files.
-* **Planned Acceptance Criteria**:
-  1. `README.md` becomes English (primary), and the current Ukrainian content moves to `README.uk.md`.
-  2. Every user-facing guide (`docs/USER_GUIDE.md`, `docs/architecture.md`, `docs/CODING_CONVENTION.md`, and future user docs) gets a `*.uk.md` sibling; `spec/` remains English-only as the Single Source of Truth (SSOT).
-  3. Each bilingual pair starts with a language switcher line (`English | Українська`) using relative links.
-  4. `scripts/audit_docs.py` verifies that each bilingual pair exists and that its switcher links resolve cleanly.
 
 #### REQ-FR-22: Selectable Bot Interface Language (Planned)
 * **Description**: The system shall support configurable bot UI languages (`uk` and `en`) globally and per Telegram topic via an internal i18n catalog.

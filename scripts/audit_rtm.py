@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 REQ_PATTERN = re.compile(r"REQ-(?:FR|NFR)-\d{2}")
 PATH_REF_PATTERN = re.compile(r"(?:pantheonmesh|tests|docs|scripts|spec)/[A-Za-z0-9_./-]+\.(?:py|md)")
-ROOT_DOC_PATTERN = re.compile(r"\bREADME\.md\b")
+ROOT_DOC_PATTERN = re.compile(r"\bREADME(?:\.uk)?\.md\b")
 ALLOWED_STATUSES = ("VERIFIED (PASS)", "PLANNED")
 
 
