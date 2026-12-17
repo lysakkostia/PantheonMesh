@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import io
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -25,13 +27,15 @@ def _make_settings(
     notify_enabled: bool = True,
     notify_thread_id: int | None = None,
     notify_route_by_project: bool = False,
+    notify_include_usage: bool = True,
+    agy_path: Path | None = None,
 ) -> Settings:
     root = data_dir or Path("data")
     return Settings(
         BOT_TOKEN=bot_token,
         OWNER_USER_ID=owner_user_id,
         ALLOWED_CHAT_ID=allowed_chat_id,
-        AGY_PATH=Path("C:/fake/agy.exe"),
+        AGY_PATH=agy_path or Path("C:/fake/agy.exe"),
         DEFAULT_MODEL="gemini-4-hydrogen-medium",
         DEFAULT_MODE="",
         AGY_TIMEOUT="15m",
@@ -43,6 +47,7 @@ def _make_settings(
         NOTIFY_ENABLED=notify_enabled,
         NOTIFY_THREAD_ID=notify_thread_id,
         NOTIFY_ROUTE_BY_PROJECT=notify_route_by_project,
+        NOTIFY_INCLUDE_USAGE=notify_include_usage,
     )
 
 
@@ -306,7 +311,10 @@ class TestNotifyHook(unittest.TestCase):
         fake_cm.__enter__.return_value = fake_resp
         fake_cm.__exit__.return_value = False
 
-        with patch("urllib.request.urlopen", return_value=fake_cm) as mock_open:
+        with (
+            patch("urllib.request.urlopen", return_value=fake_cm) as mock_open,
+            patch("pantheonmesh.notify_hook.fetch_quota_summary", return_value="📊 Gemini: 5h 25% · 7d 67%"),
+        ):
             stdout_obj, sent = notify_hook.handle_hook_payload(stop_payload, settings=settings, env={})
 
         self.assertEqual(stdout_obj, {})
@@ -316,6 +324,7 @@ class TestNotifyHook(unittest.TestCase):
         body = json.loads(req.data.decode("utf-8"))
         self.assertEqual(body["chat_id"], -1001)
         self.assertEqual(body["message_thread_id"], 77)
+        self.assertIn("📊 Gemini: 5h 25% · 7d 67%", body["text"])
         self.assertTrue(body["disable_web_page_preview"])
         self.assertEqual(
             body["reply_markup"]["inline_keyboard"][0][0]["url"],
@@ -454,6 +463,90 @@ class TestNotifyHook(unittest.TestCase):
                 )
             self.assertEqual(second, hooks_file)
             mock_install.assert_not_called()
+
+    def test_format_and_fetch_quota_summary(self) -> None:
+        now = datetime(2026, 12, 17, 11, 42, 0, tzinfo=timezone.utc)
+        usage_json = {
+            "status": "SUCCESS",
+            "command": {
+                "name": "usage",
+                "data": {
+                    "groups": [
+                        {
+                            "name": "Gemini Models",
+                            "buckets": [
+                                {
+                                    "window": "weekly",
+                                    "remaining_fraction": 0.6664,
+                                    "reset_time": "2026-12-21T17:48:35Z",
+                                },
+                                {
+                                    "window": "5h",
+                                    "remaining_fraction": 0.2418,
+                                    "reset_time": "2026-12-17T14:06:41Z",
+                                },
+                            ],
+                        },
+                        {
+                            "name": "Claude and GPT models",
+                            "buckets": [
+                                {
+                                    "window": "weekly",
+                                    "remaining_fraction": 0.7961,
+                                    "reset_time": "2026-12-24T09:09:59Z",
+                                },
+                                {
+                                    "window": "5h",
+                                    "remaining_fraction": 0.5922,
+                                    "reset_time": "2026-12-17T14:09:59Z",
+                                },
+                            ],
+                        },
+                    ]
+                },
+            },
+        }
+        summary = notify_hook.format_quota_summary(usage_json, now=now)
+        self.assertIn("📊 Gemini: 5h 24% (2h 24m) · 7d 67% (4d 6h)", summary)
+        self.assertIn("📊 Claude/GPT: 5h 59% (2h 27m) · 7d 80% (6d 21h)", summary)
+
+        low_summary = notify_hook.format_quota_summary(
+            {
+                "command": {
+                    "data": {
+                        "groups": [
+                            {
+                                "name": "Gemini Models",
+                                "buckets": [{"window": "5h", "remaining_fraction": 0.12, "reset_time": ""}],
+                            }
+                        ]
+                    }
+                }
+            },
+            now=now,
+        )
+        self.assertEqual(low_summary, "🪫 Gemini: 5h 12%")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_agy = Path(tmp) / "agy.exe"
+            fake_agy.write_text("", encoding="utf-8")
+            settings = _make_settings(agy_path=fake_agy)
+
+            fake_proc = MagicMock()
+            fake_proc.returncode = 0
+            fake_proc.stdout = (b"Fetching...\n" + json.dumps(usage_json).encode("utf-8") + b"\n")
+            with patch("subprocess.run", return_value=fake_proc) as mock_run:
+                fetched = notify_hook.fetch_quota_summary(settings, now=now)
+            self.assertIn("📊 Gemini: 5h 24% (2h 24m) · 7d 67% (4d 6h)", fetched)
+            self.assertEqual(mock_run.call_args.args[0], [str(fake_agy), "usage", "--json"])
+
+            with patch("subprocess.run", side_effect=subprocess.TimeoutExpired(cmd="agy", timeout=6)):
+                self.assertEqual(notify_hook.fetch_quota_summary(settings, now=now), "")
+
+            disabled = _make_settings(agy_path=fake_agy, notify_include_usage=False)
+            with patch("subprocess.run") as mock_run_disabled:
+                self.assertEqual(notify_hook.fetch_quota_summary(disabled, now=now), "")
+            mock_run_disabled.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -5,11 +5,13 @@ from __future__ import annotations
 import argparse
 from collections.abc import Mapping
 from contextlib import closing
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
 import socket
 import sqlite3
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -28,6 +30,8 @@ CONVERSATION_API_TIMEOUT = 1.5
 TELEGRAM_API_BASE = "https://api.telegram.org"
 MAX_PROMPT_SNIPPET = 120
 MAX_TITLE_SNIPPET = 100
+USAGE_CMD_TIMEOUT = 6.0
+LOW_QUOTA_THRESHOLD = 15
 
 _SURFACE_LABELS = {
     "app": "App",
@@ -268,12 +272,149 @@ def _extract_ask_question_snippet(payload: dict[str, object]) -> str:
     return ""
 
 
+def _format_reset_delta(reset_time: str, now: datetime) -> str:
+    clean = reset_time.strip()
+    if not clean:
+        return ""
+    if clean.endswith("Z"):
+        clean = clean[:-1] + "+00:00"
+    try:
+        reset_dt = datetime.fromisoformat(clean)
+    except ValueError:
+        return ""
+    if reset_dt.tzinfo is None:
+        reset_dt = reset_dt.replace(tzinfo=timezone.utc)
+    total_sec = int((reset_dt - now).total_seconds())
+    if total_sec <= 0:
+        return ""
+    days = total_sec // 86400
+    hours = (total_sec % 86400) // 3600
+    mins = (total_sec % 3600) // 60
+    if days > 0:
+        return f"{days}d {hours}h" if hours > 0 else f"{days}d"
+    if hours > 0:
+        return f"{hours}h {mins}m" if mins > 0 else f"{hours}h"
+    return f"{max(1, mins)}m"
+
+
+def format_quota_summary(
+    usage_payload: Mapping[str, object],
+    *,
+    now: datetime | None = None,
+) -> str:
+    """Format `agy usage --json` remaining quota buckets into compact Telegram lines."""
+    command = usage_payload.get("command")
+    data = command.get("data") if isinstance(command, Mapping) else None
+    groups = data.get("groups") if isinstance(data, Mapping) else None
+    if not isinstance(groups, list):
+        return ""
+
+    ref_now = now or datetime.now(timezone.utc)
+    window_order = {"5h": 0, "weekly": 1}
+    window_labels = {"5h": "5h", "weekly": "7d"}
+    lines: list[str] = []
+
+    for group in groups:
+        if not isinstance(group, Mapping):
+            continue
+        raw_name = str(group.get("name") or "").strip()
+        lowered = raw_name.lower()
+        if "gemini" in lowered:
+            label = "Gemini"
+        elif "claude" in lowered or "gpt" in lowered:
+            label = "Claude/GPT"
+        else:
+            label = raw_name or "Quota"
+
+        raw_buckets = group.get("buckets")
+        if not isinstance(raw_buckets, list):
+            continue
+
+        parsed_buckets: list[tuple[int, str, int, str]] = []
+        for bucket in raw_buckets:
+            if not isinstance(bucket, Mapping):
+                continue
+            frac = bucket.get("remaining_fraction")
+            if not isinstance(frac, (int, float)) or isinstance(frac, bool):
+                continue
+            pct = max(0, min(100, round(float(frac) * 100)))
+            win = str(bucket.get("window") or "").strip().lower()
+            order = window_order.get(win, 2)
+            win_label = window_labels.get(win, win or str(bucket.get("name") or "").strip())
+            delta = _format_reset_delta(str(bucket.get("reset_time") or ""), ref_now)
+            parsed_buckets.append((order, win_label, pct, delta))
+
+        if not parsed_buckets:
+            continue
+
+        parsed_buckets.sort(key=lambda item: item[0])
+        min_pct = min(item[2] for item in parsed_buckets)
+        icon = "🪫" if min_pct <= LOW_QUOTA_THRESHOLD else "📊"
+        parts = [
+            f"{win_label} {pct}% ({delta})" if delta else f"{win_label} {pct}%"
+            for _, win_label, pct, delta in parsed_buckets
+        ]
+        lines.append(f"{icon} {label}: {' · '.join(parts)}")
+
+    return "\n".join(lines)
+
+
+def fetch_quota_summary(
+    settings: Settings,
+    *,
+    timeout: float = USAGE_CMD_TIMEOUT,
+    now: datetime | None = None,
+) -> str:
+    """Query `agy usage --json` fail-open and return a formatted quota summary."""
+    if (
+        not settings.NOTIFY_INCLUDE_USAGE
+        or settings.AGENT_BACKEND.strip().lower() != "agy"
+        or not settings.AGY_PATH.exists()
+    ):
+        return ""
+
+    child_env = os.environ.copy()
+    child_env[ORIGIN_ENV_VAR] = "telegram"
+    try:
+        proc = subprocess.run(
+            [str(settings.AGY_PATH), "usage", "--json"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+            env=child_env,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+    if proc.returncode != 0:
+        return ""
+
+    stdout = proc.stdout.decode("utf-8", errors="replace")
+    parsed: dict[str, object] | None = None
+    for line in reversed(stdout.splitlines()):
+        stripped = line.strip()
+        if stripped.startswith("{"):
+            try:
+                candidate = json.loads(stripped)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(candidate, dict):
+                parsed = candidate
+                break
+
+    if parsed is None:
+        return ""
+    return format_quota_summary(parsed, now=now)
+
+
 def format_notification_text(
     payload: dict[str, object],
     *,
     surface: str,
     title: str = "",
     machine_name: str = "",
+    quota_summary: str = "",
 ) -> str:
     """Format a compact plain-text Telegram notification for turn completion or input wait."""
     surface_label = _SURFACE_LABELS.get(surface, "Antigravity")
@@ -303,6 +444,8 @@ def format_notification_text(
     if clean_hint and " ".join(clean_hint.split()) != " ".join(clean_title.split()):
         prefix = "⚠️" if termination_reason == "ERROR" else "📝"
         lines.append(f"{prefix} {_truncate(clean_hint, MAX_PROMPT_SNIPPET)}")
+    if quota_summary.strip():
+        lines.append(quota_summary.strip())
     return "\n".join(lines)
 
 
@@ -372,11 +515,13 @@ def handle_hook_payload(
         str(payload.get("transcriptPath") or "") if payload.get("transcriptPath") else None
     )
     title = fetch_conversation_title(conv_id, active_env)
+    quota_summary = fetch_quota_summary(settings)
     text = format_notification_text(
         payload,
         surface=surface,
         title=title,
         machine_name=socket.gethostname(),
+        quota_summary=quota_summary,
     )
     web_url = build_notification_url(surface, conv_id, settings)
     try:
@@ -425,7 +570,7 @@ def build_hooks_entry(
             {
                 "type": "command",
                 "command": command,
-                "timeout": 10,
+                "timeout": 15,
             }
         ],
         "PreToolUse": [
@@ -435,7 +580,7 @@ def build_hooks_entry(
                     {
                         "type": "command",
                         "command": command,
-                        "timeout": 10,
+                        "timeout": 15,
                     }
                 ],
             }
@@ -594,11 +739,13 @@ def _run_test_notify() -> int:
     }
     chat_id, thread_id = resolve_target_chat_and_thread(settings, sample_payload)
     surface = detect_surface(str(sample_payload["transcriptPath"]))
+    quota_summary = fetch_quota_summary(settings)
     text = format_notification_text(
         sample_payload,
         surface=surface,
         title=title,
         machine_name=socket.gethostname(),
+        quota_summary=quota_summary,
     )
     web_url = build_notification_url(surface, conv_id, settings)
     ok = send_telegram_notification(
