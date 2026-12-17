@@ -2,7 +2,7 @@
 ## PantheonMesh — Telegram-First Multi-Topic Orchestrator over Antigravity CLI
 
 **Document Identifier:** `SRS-PANTHEONMESH-2026-V1`  
-**Document Version:** `1.2.0`  
+**Document Version:** `1.3.0`  
 **Document Status:** Approved MVP Baseline + Tracked Roadmap (`SPEC-GATE-01`)  
 **Standard Compliance:** IEEE Std 830-1998 / ISO/IEC/IEEE 29148:2018  
 **Repository Path:** `PantheonMesh/spec/srs.md`  
@@ -33,14 +33,16 @@ This Software Requirements Specification (SRS) defines the normative requirement
 #### Planned Roadmap (Controlled Future Increments):
 1. Voice message and video note (`video_note`) transcription via `ffmpeg` + `faster-whisper` (`REQ-FR-11`).
 2. Multi-host worker routing (`@mac` / `@win`) with task leases (`REQ-FR-13`).
-3. Dual-repo Git + Google Drive synchronization (`REQ-FR-14`).
+3. Multi-device sync cluster: private Git vault for `.md` + Google Drive as media buffer/backup, device storage profiles, path index, and scheduled/end-of-turn sync (`REQ-FR-14`).
 4. Life assistant media workflows: Turkish receipt parsing, product photo catalog, and personal `.md` trackers (`REQ-FR-15`).
 5. Programmatic forum topic provisioning (`create_forum_topic`) & per-topic rule profiles (e.g. `Ration.md`, `context_policy`, silent notes mode) (`REQ-FR-17`).
 6. Pantheon specialized god personas (`AgentProfile`) and optional multi-avatar Telegram `PersonaBot` delivery (`REQ-FR-18`).
 7. Safe Markdown-to-Telegram HTML formatting (`###`, `**bold**`, code blocks) with automatic plain-text fallback (`REQ-FR-19`).
+8. Bilingual documentation (English primary + Ukrainian `*.uk.md` siblings) (`REQ-FR-21`).
+9. Selectable bot interface language (`uk` / `en`) via i18n catalog and `/lang` (`REQ-FR-22`).
 
 ### 1.3 Definitions, Acronyms, and Ubiquitous Language
-All domain concepts (`TopicState`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `PendingPlan`, `PlanHookRegistry`, `ContextPolicy`, `ContextHookToolkit`, `WorkspaceSnapshot`, `AgentProfile`, `PersonaBot`, `WorkerNode`, `LifecycleNotifyHook`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
+All domain concepts (`TopicState`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `PendingPlan`, `PlanHookRegistry`, `ContextPolicy`, `ContextHookToolkit`, `WorkspaceSnapshot`, `AgentProfile`, `PersonaBot`, `WorkerNode`, `LifecycleNotifyHook`, `PantheonVault`, `DeviceProfile`, `MediaIndex`, `SyncCluster`, `LocaleCatalog`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
 
 ### 1.4 Specification-Driven Development (SDD) Protocol
 Development follows the four-phase SDD loop documented in [`docs/CODING_CONVENTION.md`](../docs/CODING_CONVENTION.md) and enforced by [`scripts/gate_verify.py`](../scripts/gate_verify.py):
@@ -209,6 +211,32 @@ PantheonMesh runs as a local long-polling Telegram bot daemon on the host workst
 ---
 
 ### 3.2 Functional Requirements — Planned Roadmap
+
+#### REQ-FR-14: Multi-Device Sync Cluster — Private Git Vault + Google Drive Media Buffer (Planned)
+* **Description**: The system shall keep `.md` knowledge files and personal media (photos, receipts, product catalog) fresh across multiple owner devices (e.g., Windows PC `@win` with ample storage and MacBook `@mac` with limited disk space). Git serves as the source of truth for text, while Google Drive serves as a shared two-way media buffer and backup.
+* **Planned Acceptance Criteria**:
+  1. **Private Git Vault (`PantheonVault`)**: A separate private repository (outside the public code repo) holds `.md` trackers, notes, parsed receipts, and the media path index. Before a prompt runs in a vault-bound topic, the system runs `git pull --rebase --autostash`. At the end of a turn, or via a local Antigravity `Stop` hook / routine rule, it commits changed files with an automated message and pushes; on merge/rebase conflict it never force-pushes and notifies the owner in Telegram.
+  2. **Google Drive as Two-Way Buffer & Backup**: Media syncs bidirectionally between each device's local media root and a Drive folder (e.g., `PantheonMedia/`) on a configurable schedule (`SYNC_INTERVAL`, e.g., daily or weekly) or on demand via `/sync`. Transport is swappable across Google Drive for Desktop mirror folders, `rclone bisync`, or the Antigravity Google Drive plugin for LLM-driven ad-hoc upload/search.
+  3. **Device Storage Profiles (`DeviceProfile`)**: Each host declares `full` (retains a complete local media copy, e.g., `@win` PC) or `index-only` / `offload` (uploads new media to Drive and optionally prunes local copies older than N days or on a weekly schedule, retaining only the index, e.g., `@mac`). Offloaded files can be fetched on demand when `/send` or an agent requests them.
+  4. **Media Path Index (`MediaIndex`)**: A lightweight index file inside `PantheonVault` (e.g., `media_index.md` or `.jsonl`) maps each media item to its logical folder, Drive path, local path(s), date, tags, and short description so LLMs and zero-token `/ls` / `/send` locate files quickly without scanning disks or losing folder context.
+  5. **SQLite Safety**: Live `data/pantheon.db` is never placed inside a cloud-synced folder. Backups use `sqlite3` `Connection.backup()` snapshots uploaded to `PantheonMedia/backups/`.
+  6. **Safety & Configuration**: Sync is opt-in (`SYNC_ENABLED`), vault/media roots must remain within `ALLOWED_ROOTS` / `ALLOWED_FILE_ROOTS`, sync failures are fail-open (never blocking replies), and credentials are never logged.
+
+#### REQ-FR-21: Bilingual Documentation — English Primary + Ukrainian Mirror (Planned)
+* **Description**: The system shall provide user-facing documentation in English as the primary version alongside synchronized Ukrainian (`*.uk.md`) mirror files.
+* **Planned Acceptance Criteria**:
+  1. `README.md` becomes English (primary), and the current Ukrainian content moves to `README.uk.md`.
+  2. Every user-facing guide (`docs/USER_GUIDE.md`, `docs/architecture.md`, `docs/CODING_CONVENTION.md`, and future user docs) gets a `*.uk.md` sibling; `spec/` remains English-only as the Single Source of Truth (SSOT).
+  3. Each bilingual pair starts with a language switcher line (`English | Українська`) using relative links.
+  4. `scripts/audit_docs.py` verifies that each bilingual pair exists and that its switcher links resolve cleanly.
+
+#### REQ-FR-22: Selectable Bot Interface Language (Planned)
+* **Description**: The system shall support configurable bot UI languages (`uk` and `en`) globally and per Telegram topic via an internal i18n catalog.
+* **Planned Acceptance Criteria**:
+  1. All user-facing bot strings (replies, errors, inline button labels, `/help`, command descriptions, and notify-hook alerts) move from hardcoded Ukrainian into a locale catalog (e.g., `pantheonmesh/i18n.py` with `uk` and `en` dictionaries, falling back to `uk`).
+  2. `.env` provides a global default `BOT_LANGUAGE` (default `uk`), and `/lang <uk|en>` stores a per-topic override in `topics` (with automatic `ALTER TABLE` schema migration).
+  3. `set_my_commands` registers localized command descriptions for both languages using Telegram `language_code`.
+  4. Prompts may optionally include a compact first-turn language hint matching the active topic language; automated tests verify `uk` and `en` catalogs share identical key sets.
 
 #### REQ-FR-17: Programmatic Forum Topic Provisioning & Per-Topic Rule Profiles (Planned)
 * **Description**: The system shall allow creating, renaming, and closing Telegram supergroup forum topics programmatically (via Bot API `create_forum_topic` / `edit_forum_topic` / `close_forum_topic` from `/topic` or local CLI), and binding per-topic rule profiles automatically.
