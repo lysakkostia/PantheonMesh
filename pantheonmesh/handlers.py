@@ -46,6 +46,16 @@ from pantheonmesh.file_bridge import (
     is_telegram_photo,
     validate_outbound_file,
 )
+from pantheonmesh.i18n import (
+    CALLBACK_LANG_PREFIX,
+    DEFAULT_LANGUAGE,
+    LANGUAGE_DISPLAY_NAMES,
+    VALID_LANGUAGES,
+    build_language_hint,
+    build_language_markup,
+    resolve_topic_language,
+    t,
+)
 from pantheonmesh.plan_flow import (
     PLAN_STATUS_APPROVAL,
     PLAN_STATUS_REVISION,
@@ -65,6 +75,7 @@ from pantheonmesh.storage import (
     clear_pending_plan,
     get_pending_plan,
     get_topic,
+    get_topic_language,
     normalize_thread_id,
     save_pending_plan,
     update_topic,
@@ -72,27 +83,7 @@ from pantheonmesh.storage import (
 
 VALID_MODES = frozenset({"plan", "accept-edits", "auto", "default"})
 
-HELP_TEXT = (
-    "PantheonMesh — Telegram-інтерфейс для Antigravity CLI (agy)\n\n"
-    "Команди:\n"
-    "/id — показати user_id, chat_id і thread_id поточної теми\n"
-    "/status — стан поточної теми (папка, модель, режим, сесія)\n"
-    "/model [id] — вибрати модель для цієї теми\n"
-    "/mode <plan|accept-edits|auto|default> — режим виконання agy\n"
-    "/project <шлях> — прив'язати тему до папки проєкту\n"
-    "/send <шлях|назва> — надіслати файл або фото з дозволених папок\n"
-    "/ls [фільтр] — останні файли в дозволених папках із кнопками відправки\n"
-    "/git_status — стан git у прив'язаній папці проєкту\n"
-    "/diff [stat] — перегляд git diff (або --stat) без витрати токенів\n"
-    "/list [файл] [add|done|rm <текст>] — швидке керування Markdown-списком\n"
-    "/context [ephemeral|auto|sticky] — політика збереження сесії теми\n"
-    "/plan <задача> — сформувати план із кнопками підтвердження\n"
-    "/cancel — скасувати активний план у темі\n"
-    "/web — статус Remote Control і посилання на сесію у браузері\n"
-    "/new — скинути conversation_id і почати нову розмову\n"
-    "/help — показати цю довідку\n\n"
-    "Будь-яке звичайне текстове повідомлення у темі запускає agy у прив'язаній папці."
-)
+HELP_TEXT = t("help.text", DEFAULT_LANGUAGE)
 
 
 _VENDOR_PREFIX_RE = re.compile(r"^(?:Gemini(?:\s+\d+(?:\.\d+)?)?|Claude)\s+", re.IGNORECASE)
@@ -168,6 +159,22 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
     router = Router(name="pantheonmesh")
     hooks = hook_registry or build_default_hook_registry(settings)
     recent_ls_cache: dict[tuple[int, int], list[Path]] = {}
+    topic_lang_cache: dict[tuple[int, int], str] = {}
+
+    def _topic_lang(topic: TopicState) -> str:
+        resolved = resolve_topic_language(topic.language, settings.BOT_LANGUAGE)
+        topic_lang_cache[(topic.chat_id, topic.thread_id)] = resolved
+        return resolved
+
+    async def _resolve_lang(chat_id: int, thread_id: int | None) -> str:
+        key = (chat_id, normalize_thread_id(thread_id))
+        cached = topic_lang_cache.get(key)
+        if cached is not None:
+            return cached
+        raw_lang = await get_topic_language(settings, chat_id, thread_id)
+        resolved = resolve_topic_language(raw_lang, settings.BOT_LANGUAGE)
+        topic_lang_cache[key] = resolved
+        return resolved
 
     async def _deliver_agent_response(
         *,
@@ -182,12 +189,13 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
         reply_markup_override: InlineKeyboardMarkup | None = None,
         project_path: str = "",
         context_policy: str = "auto",
+        lang: str = DEFAULT_LANGUAGE,
     ) -> None:
         cleaned_text, directives = extract_file_directives(result.text)
         cleaned_text = sanitize_agent_output(cleaned_text)
         attachment_errors: list[str] = []
         for kind, raw_target in directives[:MAX_DIRECTIVES_PER_REPLY]:
-            validated, err = validate_outbound_file(raw_target, allowed_roots)
+            validated, err = validate_outbound_file(raw_target, allowed_roots, lang=lang)
             if validated is None:
                 if err:
                     attachment_errors.append(err)
@@ -195,7 +203,9 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
             await _deliver_validated_file(message, validated, prefer_photo=(kind == "photo"))
 
         footer = format_usage_footer(model, result.duration, result)
-        body = cleaned_text or ("📎 Файл надіслано." if directives and not attachment_errors else "(порожня відповідь)")
+        body = cleaned_text or (
+            t("prompt.file_sent", lang) if directives and not attachment_errors else t("prompt.empty_reply", lang)
+        )
         if header_prefix:
             body = f"{header_prefix}{body}"
         notes = list(extra_notes or [])
@@ -205,7 +215,7 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
             except OSError:
                 is_default_topic_dir = False
             if not is_default_topic_dir:
-                git_info = await asyncio.to_thread(get_git_status_summary, project_path)
+                git_info = await asyncio.to_thread(get_git_status_summary, project_path, lang=lang)
                 if git_info.is_repo and git_info.dirty_count > 0:
                     notes.append(f"📌 {git_info.summary_line}")
         if notes:
@@ -223,6 +233,7 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
                 active_conv_id,
                 settings.REMOTE_CONTROL_INSTANCE_ID,
                 include_new_session=(context_policy == "sticky"),
+                lang=lang,
             )
         )
 
@@ -231,7 +242,7 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
             return
 
         preview = body[:500].rstrip()
-        summary = f"{preview}…\n\n📎 Повна відповідь у файлі answer.md\n\n{footer}"
+        summary = t("prompt.long_answer_summary", lang, preview=preview, footer=footer)
         await status_msg.edit_text(summary[:4000], reply_markup=markup)
 
         doc = BufferedInputFile(body.encode("utf-8"), filename="answer.md")
@@ -248,7 +259,8 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
         revision_feedback: str | None = None,
         execute_mode_override: str | None = None,
     ) -> None:
-        ctx_decision = evaluate_context_policy(topic, settings)
+        lang = _topic_lang(topic)
+        ctx_decision = evaluate_context_policy(topic, settings, lang=lang)
         effective_conv_id = ctx_decision.conversation_id or ""
         hook_ctx = HookContext(
             chat_id=chat_id,
@@ -259,26 +271,28 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
             prompt=revision_feedback or original_prompt,
             phase="plan",
             conversation_id=effective_conv_id,
+            language=lang,
         )
         decision = await hooks.run_before_plan(hook_ctx)
         if not decision.allow:
-            await _reply(message, f"⛔ Планування заблоковано: {decision.reason}")
+            await _reply(message, t("plan.blocked", lang, reason=decision.reason))
             return
 
         if revision_feedback is not None:
-            plan_prompt = build_revision_prompt(original_prompt, revision_feedback, decision.extra_prompt)
-            status_label = "⏳ Оновлюю план…"
+            plan_prompt = build_revision_prompt(original_prompt, revision_feedback, decision.extra_prompt, lang=lang)
+            status_text = t("plan.status_updating", lang, model=topic.model)
         else:
-            plan_prompt = build_plan_prompt(original_prompt, decision.extra_prompt)
-            status_label = "⏳ Складаю план…"
+            plan_prompt = build_plan_prompt(original_prompt, decision.extra_prompt, lang=lang)
+            status_text = t("plan.status_creating", lang, model=topic.model)
 
-        status_msg = await _reply(message, f"{status_label} ({topic.model})")
+        status_msg = await _reply(message, status_text)
         allowed_roots = _topic_allowed_file_roots(topic.project_path, settings)
         effective_prompt = plan_prompt
         if not effective_conv_id:
-            effective_prompt += build_file_bridge_hint(allowed_roots) + build_first_turn_enrichment(
-                topic.project_path,
-                allowed_roots,
+            effective_prompt += (
+                build_file_bridge_hint(allowed_roots, lang=lang)
+                + build_first_turn_enrichment(topic.project_path, allowed_roots, lang=lang)
+                + (build_language_hint(lang) if settings.PROMPT_LANGUAGE_HINT else "")
             )
         result = await run_prompt(
             settings=settings,
@@ -289,6 +303,7 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
             conversation_id=effective_conv_id or None,
             add_dirs=settings.ALLOWED_FILE_ROOTS,
             settings_override=settings.AGY_SETTINGS,
+            lang=lang,
         )
 
         new_tokens = result.tokens if result.tokens is not None else topic.last_tokens
@@ -328,6 +343,7 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
             plan_id,
             active_conv_id,
             settings.REMOTE_CONTROL_INSTANCE_ID,
+            lang=lang,
         )
         await _deliver_agent_response(
             message=message,
@@ -336,10 +352,11 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
             model=topic.model,
             allowed_roots=allowed_roots,
             fallback_conv_id=effective_conv_id,
-            header_prefix="📋 План дій:\n\n",
+            header_prefix=t("plan.header", lang),
             reply_markup_override=approval_markup,
             project_path=topic.project_path,
             context_policy=topic.context_policy,
+            lang=lang,
         )
 
     @router.message(Command("id"))
@@ -349,11 +366,12 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
         raw_thread = message.message_thread_id
         norm_thread = normalize_thread_id(raw_thread)
         topic_title = _extract_topic_title(message)
+        lang = await _resolve_lang(chat_id, raw_thread)
 
         lines = [
             f"user_id: {user_id}",
             f"chat_id: {chat_id}",
-            f"thread_id: {norm_thread}" + (" (General / без теми)" if raw_thread is None else ""),
+            f"thread_id: {norm_thread}" + (t("id.general_suffix", lang) if raw_thread is None else ""),
         ]
         if topic_title:
             lines.append(f"topic_title: {topic_title}")
@@ -361,47 +379,60 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
 
     @router.message(Command("start", "help"))
     async def cmd_help(message: Message) -> None:
-        await _reply(message, HELP_TEXT)
+        lang = await _resolve_lang(message.chat.id, message.message_thread_id)
+        await _reply(message, t("help.text", lang))
 
     @router.message(Command("status"))
     async def cmd_status(message: Message) -> None:
         chat_id = message.chat.id
         thread_id = message.message_thread_id
         topic = await get_topic(settings, chat_id, thread_id, title=_extract_topic_title(message))
+        lang = _topic_lang(topic)
         lock = get_topic_lock(chat_id, topic.thread_id)
-        busy_label = "виконується задача" if lock.locked() else "вільна"
-        conv_label = topic.conversation_id or "нова"
+        busy_label = t("status.busy", lang) if lock.locked() else t("status.idle", lang)
+        conv_label = topic.conversation_id or t("status.new_session", lang)
         mode_label = topic.mode or "default"
+        lang_name = LANGUAGE_DISPLAY_NAMES.get(lang, lang)
+        lang_label = lang_name if topic.language else t("status.lang_inherited", lang, lang_name=lang_name)
         pending = await get_pending_plan(settings, chat_id, thread_id)
 
         lines = [
-            f"Тема: {topic.title or topic.thread_id}",
-            f"Папка: {topic.project_path}",
-            f"Модель: {topic.model}",
-            f"Режим: {mode_label}",
-            f"Контекст: {topic.context_policy}",
-            f"Сесія: {conv_label}",
-            f"Стан: {busy_label}",
+            t("status.topic", lang, title=topic.title or topic.thread_id),
+            t("status.folder", lang, project_path=topic.project_path),
+            t("status.model", lang, model=topic.model),
+            t("status.mode", lang, mode=mode_label),
+            t("status.context", lang, policy=topic.context_policy),
+            t("status.language", lang, lang_label=lang_label),
+            t("status.session", lang, conv_id=conv_label),
+            t("status.state", lang, state=busy_label),
         ]
         if topic.last_tokens > 0:
-            lines.append(f"Останній запит: {topic.last_tokens} tok")
+            lines.append(t("status.last_tokens", lang, tokens=topic.last_tokens))
         if pending is not None:
-            plan_state = "очікує підтвердження" if pending.status == PLAN_STATUS_APPROVAL else "очікує правок"
-            lines.append(f"План: {plan_state} ({pending.plan_id})")
+            plan_state = (
+                t("status.plan_approval", lang)
+                if pending.status == PLAN_STATUS_APPROVAL
+                else t("status.plan_revision", lang)
+            )
+            lines.append(t("status.plan", lang, plan_state=plan_state, plan_id=pending.plan_id))
         text = "\n".join(lines)
         markup = build_response_markup(
             topic.conversation_id,
             settings.REMOTE_CONTROL_INSTANCE_ID,
             include_new_session=(topic.context_policy == "sticky"),
+            lang=lang,
         )
         await _reply(message, text, reply_markup=markup)
 
     @router.message(Command("model"))
     async def cmd_model(message: Message) -> None:
+        chat_id = message.chat.id
+        thread_id = message.message_thread_id
+        lang = await _resolve_lang(chat_id, thread_id)
         try:
-            models = await list_models(settings)
+            models = await list_models(settings, lang=lang)
         except Exception as exc:
-            await _reply(message, f"❌ Не вдалося отримати список моделей: {exc}")
+            await _reply(message, t("model.list_error", lang, exc=exc))
             return
 
         parts = (message.text or "").split(maxsplit=1)
@@ -410,13 +441,15 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
             match = next(((mid, name) for mid, name in models if mid == requested), None)
             if match is None:
                 available = ", ".join(mid for mid, _ in models)
-                await _reply(message, f"❌ Невідома модель: {requested}\nДоступні: {available}")
+                await _reply(message, t("model.unknown", lang, requested=requested, available=available))
                 return
-            await update_topic(settings, message.chat.id, message.message_thread_id, model=match[0])
-            await _reply(message, f"✅ Модель: {match[1]} ({match[0]})")
+            topic = await update_topic(settings, chat_id, thread_id, model=match[0])
+            lang = _topic_lang(topic)
+            await _reply(message, t("model.selected", lang, name=match[1], model_id=match[0]))
             return
 
-        topic = await get_topic(settings, message.chat.id, message.message_thread_id, title=_extract_topic_title(message))
+        topic = await get_topic(settings, chat_id, thread_id, title=_extract_topic_title(message))
+        lang = _topic_lang(topic)
         rows: list[list[InlineKeyboardButton]] = []
         current_row: list[InlineKeyboardButton] = []
         for model_id, display_name in models:
@@ -433,71 +466,76 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
             rows.append(current_row)
 
         keyboard = InlineKeyboardMarkup(inline_keyboard=rows)
-        await _reply(message, f"Поточна модель: {topic.model}\nОбери модель для цієї теми:", reply_markup=keyboard)
+        await _reply(message, t("model.prompt_choose", lang, model=topic.model), reply_markup=keyboard)
 
     @router.callback_query(F.data.startswith("m:"))
     async def cb_model(callback: CallbackQuery) -> None:
         if callback.message is None or callback.data is None:
             await callback.answer()
             return
+        chat_id = callback.message.chat.id
+        thread_id = callback.message.message_thread_id
+        lang = await _resolve_lang(chat_id, thread_id)
         model_id = callback.data[2:]
         try:
-            models = await list_models(settings)
+            models = await list_models(settings, lang=lang)
         except Exception as exc:
-            await callback.answer(f"Помилка: {exc}", show_alert=True)
+            await callback.answer(t("model.cb_error", lang, exc=exc), show_alert=True)
             return
 
         match = next(((mid, name) for mid, name in models if mid == model_id), None)
         if match is None:
-            await callback.answer("Модель не знайдена", show_alert=True)
+            await callback.answer(t("model.not_found", lang), show_alert=True)
             return
 
-        chat_id = callback.message.chat.id
-        thread_id = callback.message.message_thread_id
-        await update_topic(settings, chat_id, thread_id, model=match[0])
-        await callback.message.edit_text(f"✅ Модель: {match[1]} ({match[0]})")
-        await callback.answer("Модель оновлено")
+        topic = await update_topic(settings, chat_id, thread_id, model=match[0])
+        lang = _topic_lang(topic)
+        await callback.message.edit_text(t("model.selected", lang, name=match[1], model_id=match[0]))
+        await callback.answer(t("model.updated_cb", lang))
 
     @router.message(Command("mode"))
     async def cmd_mode(message: Message) -> None:
+        lang = await _resolve_lang(message.chat.id, message.message_thread_id)
         parts = (message.text or "").split(maxsplit=1)
         if len(parts) < 2 or not parts[1].strip():
-            await _reply(message, "Використання: /mode <plan|accept-edits|auto|default>")
+            await _reply(message, t("mode.usage", lang))
             return
         requested = parts[1].strip().lower()
         if requested not in VALID_MODES:
-            await _reply(message, "Неприпустимий режим. Доступні: plan, accept-edits, auto, default")
+            await _reply(message, t("mode.invalid", lang))
             return
         stored_mode = "" if requested == "default" else requested
-        await update_topic(settings, message.chat.id, message.message_thread_id, mode=stored_mode)
-        await _reply(message, f"✅ Режим для теми: {requested}")
+        topic = await update_topic(settings, message.chat.id, message.message_thread_id, mode=stored_mode)
+        lang = _topic_lang(topic)
+        await _reply(message, t("mode.updated", lang, mode=requested))
 
     @router.message(Command("project"))
     async def cmd_project(message: Message) -> None:
+        lang = await _resolve_lang(message.chat.id, message.message_thread_id)
         parts = (message.text or "").split(maxsplit=1)
         if len(parts) < 2 or not parts[1].strip():
             roots_text = "\n".join(f"- {r}" for r in settings.ALLOWED_ROOTS)
-            await _reply(message, f"Використання: /project <абсолютний_шлях>\nДозволені корені:\n{roots_text}")
+            await _reply(message, t("project.usage", lang, roots=roots_text))
             return
 
         raw_path = parts[1].strip().strip('"').strip("'")
         try:
             candidate = Path(raw_path).expanduser().resolve()
         except OSError as exc:
-            await _reply(message, f"❌ Некоректний шлях: {exc}")
+            await _reply(message, t("project.invalid_path", lang, exc=exc))
             return
 
         if not _is_within_allowed_roots(candidate, settings.ALLOWED_ROOTS):
             roots_text = ", ".join(str(r) for r in settings.ALLOWED_ROOTS)
-            await _reply(message, f"❌ Шлях має бути всередині дозволених директорій: {roots_text}")
+            await _reply(message, t("project.outside_roots", lang, roots=roots_text))
             return
 
         if not candidate.exists() or not candidate.is_dir():
-            await _reply(message, f"❌ Папка не існує або не є директорією: {candidate}")
+            await _reply(message, t("project.not_dir", lang, path=candidate))
             return
 
         await clear_pending_plan(settings, message.chat.id, message.message_thread_id)
-        await update_topic(
+        topic = await update_topic(
             settings,
             message.chat.id,
             message.message_thread_id,
@@ -505,29 +543,34 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
             conversation_id="",
             last_tokens=0,
         )
-        await _reply(message, f"✅ Папку теми змінено на: {candidate}\nРозмову скинуто (нова сесія).")
+        lang = _topic_lang(topic)
+        await _reply(message, t("project.updated", lang, path=candidate))
 
     @router.message(Command("context"))
     async def cmd_context(message: Message) -> None:
         chat_id = message.chat.id
         thread_id = message.message_thread_id
         topic = await get_topic(settings, chat_id, thread_id, title=_extract_topic_title(message))
+        lang = _topic_lang(topic)
         parts = (message.text or "").split(maxsplit=1)
         if len(parts) < 2 or not parts[1].strip():
             markup = build_context_policy_markup(topic.context_policy)
             await _reply(
                 message,
-                f"Політика контексту теми: {topic.context_policy}\n"
-                "• ephemeral — кожен запит без історії\n"
-                f"• auto — автоскидання після {settings.CONTEXT_AUTO_IDLE_MINUTES} хв або {settings.CONTEXT_AUTO_MAX_TOKENS} tok\n"
-                "• sticky — тримати сесію до /new або [🧹 Нова сесія]",
+                t(
+                    "context.overview",
+                    lang,
+                    policy=topic.context_policy,
+                    idle_minutes=settings.CONTEXT_AUTO_IDLE_MINUTES,
+                    max_tokens=settings.CONTEXT_AUTO_MAX_TOKENS,
+                ),
                 reply_markup=markup,
             )
             return
 
         requested = parts[1].strip().lower()
         if requested not in VALID_CONTEXT_POLICIES:
-            await _reply(message, "Неприпустима політика. Доступні: ephemeral, auto, sticky")
+            await _reply(message, t("context.invalid", lang))
             return
 
         fields: dict[str, object] = {"context_policy": requested}
@@ -535,7 +578,7 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
             fields["conversation_id"] = ""
             fields["last_tokens"] = 0
         await update_topic(settings, chat_id, thread_id, **fields)
-        await _reply(message, f"✅ Політика контексту теми: {requested}")
+        await _reply(message, t("context.updated", lang, policy=requested))
 
     @router.callback_query(F.data.startswith(CALLBACK_POLICY_PREFIX))
     async def cb_context_policy(callback: CallbackQuery) -> None:
@@ -543,18 +586,20 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
         if cb_msg is None or callback.data is None:
             await callback.answer()
             return
+        lang = await _resolve_lang(cb_msg.chat.id, cb_msg.message_thread_id)
         policy = callback.data[len(CALLBACK_POLICY_PREFIX) :].strip().lower()
         if policy not in VALID_CONTEXT_POLICIES:
-            await callback.answer("Невідома політика контексту", show_alert=True)
+            await callback.answer(t("context.unknown_cb", lang), show_alert=True)
             return
 
         fields: dict[str, object] = {"context_policy": policy}
         if policy == "ephemeral":
             fields["conversation_id"] = ""
             fields["last_tokens"] = 0
-        await update_topic(settings, cb_msg.chat.id, cb_msg.message_thread_id, **fields)
-        await cb_msg.edit_text(f"✅ Політика контексту теми: {policy}")
-        await callback.answer("Політику оновлено")
+        topic = await update_topic(settings, cb_msg.chat.id, cb_msg.message_thread_id, **fields)
+        lang = _topic_lang(topic)
+        await cb_msg.edit_text(t("context.updated", lang, policy=policy))
+        await callback.answer(t("context.updated_cb", lang))
 
     @router.callback_query(F.data == CALLBACK_NEW_SESSION)
     async def cb_new_session(callback: CallbackQuery) -> None:
@@ -565,9 +610,85 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
         chat_id = cb_msg.chat.id
         thread_id = cb_msg.message_thread_id
         await clear_pending_plan(settings, chat_id, thread_id)
-        await update_topic(settings, chat_id, thread_id, conversation_id="", last_tokens=0)
-        await callback.answer("Нову сесію розпочато")
-        await _reply(cb_msg, "🧹 Сесію скинуто. Наступне повідомлення почне новий чат.")
+        topic = await update_topic(settings, chat_id, thread_id, conversation_id="", last_tokens=0)
+        lang = _topic_lang(topic)
+        await callback.answer(t("context.new_session_cb", lang))
+        await _reply(cb_msg, t("context.new_session_msg", lang))
+
+    @router.message(Command("lang"))
+    async def cmd_lang(message: Message) -> None:
+        chat_id = message.chat.id
+        thread_id = message.message_thread_id
+        parts = (message.text or "").split(maxsplit=1)
+        if len(parts) < 2 or not parts[1].strip():
+            topic = await get_topic(settings, chat_id, thread_id, title=_extract_topic_title(message))
+            active_lang = _topic_lang(topic)
+            lang_name = LANGUAGE_DISPLAY_NAMES.get(active_lang, active_lang)
+            lang_label = (
+                lang_name
+                if topic.language
+                else t("status.lang_inherited", active_lang, lang_name=lang_name)
+            )
+            await _reply(
+                message,
+                t("lang.overview", active_lang, lang_label=lang_label),
+                reply_markup=build_language_markup(active_lang),
+            )
+            return
+
+        requested = parts[1].strip().lower()
+        if requested == "default":
+            topic = await update_topic(settings, chat_id, thread_id, language="")
+            active_lang = _topic_lang(topic)
+            await _reply(
+                message,
+                t(
+                    "lang.reset_default",
+                    active_lang,
+                    lang_name=LANGUAGE_DISPLAY_NAMES.get(active_lang, active_lang),
+                    lang_code=active_lang,
+                ),
+            )
+            return
+
+        if requested not in VALID_LANGUAGES:
+            active_lang = await _resolve_lang(chat_id, thread_id)
+            await _reply(message, t("lang.invalid", active_lang))
+            return
+
+        topic = await update_topic(settings, chat_id, thread_id, language=requested)
+        active_lang = _topic_lang(topic)
+        await _reply(
+            message,
+            t(
+                "lang.updated",
+                active_lang,
+                lang_name=LANGUAGE_DISPLAY_NAMES.get(active_lang, active_lang),
+                lang_code=active_lang,
+            ),
+        )
+
+    @router.callback_query(F.data.startswith(CALLBACK_LANG_PREFIX))
+    async def cb_lang(callback: CallbackQuery) -> None:
+        cb_msg = callback.message
+        if cb_msg is None or callback.data is None:
+            await callback.answer()
+            return
+        chat_id = cb_msg.chat.id
+        thread_id = cb_msg.message_thread_id
+        code = callback.data[len(CALLBACK_LANG_PREFIX) :].strip().lower()
+        if code not in VALID_LANGUAGES:
+            active_lang = await _resolve_lang(chat_id, thread_id)
+            await callback.answer(t("lang.unknown_cb", active_lang), show_alert=True)
+            return
+
+        topic = await update_topic(settings, chat_id, thread_id, language=code)
+        active_lang = _topic_lang(topic)
+        lang_name = LANGUAGE_DISPLAY_NAMES.get(active_lang, active_lang)
+        await cb_msg.edit_text(
+            t("lang.updated", active_lang, lang_name=lang_name, lang_code=active_lang)
+        )
+        await callback.answer(t("lang.updated_cb", active_lang, lang_name=lang_name))
 
     @router.message(Command("ls"))
     async def cmd_ls(message: Message) -> None:
@@ -575,6 +696,7 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
         thread_id = message.message_thread_id
         norm_thread = normalize_thread_id(thread_id)
         topic = await get_topic(settings, chat_id, thread_id, title=_extract_topic_title(message))
+        lang = _topic_lang(topic)
         allowed_roots = _topic_allowed_file_roots(topic.project_path, settings)
 
         parts = (message.text or "").split(maxsplit=1)
@@ -597,13 +719,13 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
 
         entries = await asyncio.to_thread(collect_recent_files, search_roots, 8, 3, query)
         if not entries:
-            await _reply(message, "Файлів за запитом не знайдено у дозволених папках.")
+            await _reply(message, t("ls.empty", lang))
             return
 
         recent_ls_cache[(chat_id, norm_thread)] = [entry.path for entry in entries]
-        index_text = format_recent_files_index(entries, max_chars=2800)
+        index_text = format_recent_files_index(entries, max_chars=2800, lang=lang)
         markup = build_ls_markup(entries)
-        await _reply(message, f"📂 Останні файли:\n{index_text}", reply_markup=markup)
+        await _reply(message, t("ls.header", lang, index_text=index_text), reply_markup=markup)
 
     @router.callback_query(F.data.startswith(CALLBACK_LS_PREFIX))
     async def cb_ls_send(callback: CallbackQuery) -> None:
@@ -611,54 +733,59 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
         if cb_msg is None or callback.data is None:
             await callback.answer()
             return
+        chat_id = cb_msg.chat.id
+        thread_id = cb_msg.message_thread_id
+        lang = await _resolve_lang(chat_id, thread_id)
         raw_idx = callback.data[len(CALLBACK_LS_PREFIX) :]
         try:
             idx = int(raw_idx)
         except ValueError:
-            await callback.answer("Некоректний індекс файлу", show_alert=True)
+            await callback.answer(t("ls.invalid_idx", lang), show_alert=True)
             return
 
-        chat_id = cb_msg.chat.id
-        thread_id = cb_msg.message_thread_id
         norm_thread = normalize_thread_id(thread_id)
         cached = recent_ls_cache.get((chat_id, norm_thread), [])
         if idx < 0 or idx >= len(cached):
-            await callback.answer("Список застарів — викличте /ls ще раз.", show_alert=True)
+            await callback.answer(t("ls.stale", lang), show_alert=True)
             return
 
         topic = await get_topic(settings, chat_id, thread_id, title=_extract_topic_title(cb_msg))
+        lang = _topic_lang(topic)
         allowed_roots = _topic_allowed_file_roots(topic.project_path, settings)
-        validated, err = validate_outbound_file(cached[idx], allowed_roots)
+        validated, err = validate_outbound_file(cached[idx], allowed_roots, lang=lang)
         if validated is None:
-            await callback.answer(err or "Файл недоступний", show_alert=True)
+            await callback.answer(err or t("ls.unavailable", lang), show_alert=True)
             return
 
         await _deliver_validated_file(cb_msg, validated, prefer_photo=True)
-        await callback.answer(f"Надіслано: {validated.name}")
+        await callback.answer(t("ls.sent_cb", lang, filename=validated.name))
 
     @router.message(Command("git_status"))
     async def cmd_git_status(message: Message) -> None:
         topic = await get_topic(settings, message.chat.id, message.message_thread_id, title=_extract_topic_title(message))
-        info = await asyncio.to_thread(get_git_status_summary, topic.project_path)
+        lang = _topic_lang(topic)
+        info = await asyncio.to_thread(get_git_status_summary, topic.project_path, lang=lang)
         text = info.raw_output or info.summary_line
         await _reply(message, text[:3900])
 
     @router.message(Command("diff"))
     async def cmd_diff(message: Message) -> None:
         topic = await get_topic(settings, message.chat.id, message.message_thread_id, title=_extract_topic_title(message))
+        lang = _topic_lang(topic)
         parts = (message.text or "").split(maxsplit=1)
         stat_only = len(parts) > 1 and parts[1].strip().lower() in {"stat", "--stat"}
-        diff_text = await asyncio.to_thread(get_git_diff_summary, topic.project_path, stat_only, 12000)
+        diff_text = await asyncio.to_thread(get_git_diff_summary, topic.project_path, stat_only, 12000, lang=lang)
         if len(diff_text) <= 3500:
             await _reply(message, diff_text)
             return
         preview = diff_text[:500].rstrip()
-        await _reply(message, f"{preview}…\n\n📎 Повний diff у файлі diff.patch")
+        await _reply(message, t("diff.attached_summary", lang, preview=preview))
         await message.answer_document(BufferedInputFile(diff_text.encode("utf-8"), filename="diff.patch"))
 
     @router.message(Command("list"))
     async def cmd_list(message: Message) -> None:
         topic = await get_topic(settings, message.chat.id, message.message_thread_id, title=_extract_topic_title(message))
+        lang = _topic_lang(topic)
         parts = (message.text or "").split(maxsplit=1)
         raw_args = parts[1] if len(parts) > 1 else ""
         filename, action, item_text = _parse_list_command_args(raw_args)
@@ -668,6 +795,7 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
             filename=filename,
             action=action,
             item_text=item_text,
+            lang=lang,
         )
         prefix = "" if ok else "❌ "
         await _reply(message, f"{prefix}{output}"[:3900])
@@ -676,11 +804,12 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
     async def cmd_send(message: Message) -> None:
         parts = (message.text or "").split(maxsplit=1)
         topic = await get_topic(settings, message.chat.id, message.message_thread_id, title=_extract_topic_title(message))
+        lang = _topic_lang(topic)
         allowed_roots = _topic_allowed_file_roots(topic.project_path, settings)
 
         if len(parts) < 2 or not parts[1].strip():
             roots_text = "\n".join(f"- {r}" for r in allowed_roots)
-            await _reply(message, f"Використання: /send <шлях_або_назва_файлу>\nДозволені папки:\n{roots_text}")
+            await _reply(message, t("send.usage", lang, roots=roots_text))
             return
 
         query = parts[1].strip().strip('"').strip("'")
@@ -688,46 +817,55 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
         rel_candidate = Path(topic.project_path) / query
         if looks_like_path or rel_candidate.exists():
             raw_target = Path(query) if Path(query).is_absolute() or looks_like_path else rel_candidate
-            validated, err = validate_outbound_file(raw_target, allowed_roots)
+            validated, err = validate_outbound_file(raw_target, allowed_roots, lang=lang)
             if validated is None:
-                await _reply(message, f"❌ {err}")
+                await _reply(message, t("send.error", lang, err=err))
                 return
             await _deliver_validated_file(message, validated, prefer_photo=True)
             return
 
         matches = await asyncio.to_thread(find_matching_files, query, allowed_roots)
         if not matches:
-            await _reply(message, f"❌ Файл за запитом «{query}» не знайдено у дозволених папках.")
+            await _reply(message, t("send.not_found", lang, query=query))
             return
         if len(matches) > 1:
             listing = "\n".join(f"- {m}" for m in matches)
-            await _reply(message, f"Знайдено кілька файлів. Уточніть командою /send <шлях>:\n{listing}")
+            await _reply(message, t("send.multiple", lang, listing=listing))
             return
 
-        validated, err = validate_outbound_file(matches[0], allowed_roots)
+        validated, err = validate_outbound_file(matches[0], allowed_roots, lang=lang)
         if validated is None:
-            await _reply(message, f"❌ {err}")
+            await _reply(message, t("send.error", lang, err=err))
             return
         await _deliver_validated_file(message, validated, prefer_photo=True)
 
     @router.message(Command("web"))
     async def cmd_web(message: Message) -> None:
         topic = await get_topic(settings, message.chat.id, message.message_thread_id, title=_extract_topic_title(message))
-        rc = await get_remote_control_status(settings)
-        daemon_state = "активний" if rc.running else ("зареєстрований (не активний)" if rc.registered else "не запущений")
-        instance_label = rc.instance_name or settings.REMOTE_CONTROL_NAME or "не призначено"
-        conv_label = topic.conversation_id or "нова (ще не створено)"
+        lang = _topic_lang(topic)
+        rc = await get_remote_control_status(settings, lang=lang)
+        daemon_state = (
+            t("web.running", lang)
+            if rc.running
+            else (t("web.registered", lang) if rc.registered else t("web.stopped", lang))
+        )
+        instance_label = rc.instance_name or settings.REMOTE_CONTROL_NAME or t("web.not_assigned", lang)
+        conv_label = topic.conversation_id or t("web.conv_new", lang)
 
         lines = [
-            f"Remote Control демон: {daemon_state}",
-            f"Інстанс CLI: {instance_label}",
-            f"Сесія теми (conversation_id): {conv_label}",
+            t(
+                "web.body",
+                lang,
+                daemon_state=daemon_state,
+                instance_label=instance_label,
+                conv_label=conv_label,
+            )
         ]
         if not rc.running:
             suggested_name = settings.REMOTE_CONTROL_NAME or "win-cli"
-            lines.append(f'Для доступу з браузера запусти на ПК:\nagy remote-control start --name "{suggested_name}" --session')
-        lines.append("Працюй по черзі (Telegram → Web → Telegram), щоб не писати в одну сесію одночасно.")
-        markup = build_web_button_markup(topic.conversation_id, settings.REMOTE_CONTROL_INSTANCE_ID)
+            lines.append(t("web.start_hint", lang, suggested_name=suggested_name))
+        lines.append(t("web.seq_hint", lang))
+        markup = build_web_button_markup(topic.conversation_id, settings.REMOTE_CONTROL_INSTANCE_ID, lang=lang)
         await _reply(
             message,
             "\n".join(lines),
@@ -741,17 +879,18 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
         thread_id = message.message_thread_id
         norm_thread = normalize_thread_id(thread_id)
         parts = (message.text or "").split(maxsplit=1)
+        lang = await _resolve_lang(chat_id, thread_id)
 
         if len(parts) < 2 or not parts[1].strip():
             pending = await get_pending_plan(settings, chat_id, thread_id)
             if pending is None:
-                await _reply(
-                    message,
-                    "Використання: /plan <опис задачі>\n"
-                    "Сформує план без змін у файлах і покаже кнопки [✅ Виконати], [✏️ Правки], [❌ Скасувати].",
-                )
+                await _reply(message, t("plan.usage", lang))
                 return
-            state_label = "очікує підтвердження" if pending.status == PLAN_STATUS_APPROVAL else "очікує правок"
+            state_label = (
+                t("status.plan_approval", lang)
+                if pending.status == PLAN_STATUS_APPROVAL
+                else t("status.plan_revision", lang)
+            )
             preview = pending.plan_text[:600].rstrip()
             if len(pending.plan_text) > 600:
                 preview += "…"
@@ -760,13 +899,14 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
                     pending.plan_id,
                     pending.conversation_id,
                     settings.REMOTE_CONTROL_INSTANCE_ID,
+                    lang=lang,
                 )
                 if pending.status == PLAN_STATUS_APPROVAL
                 else None
             )
             await _reply(
                 message,
-                f"📋 Активний план ({pending.plan_id}) — {state_label}:\n\n{preview}",
+                t("plan.active", lang, plan_id=pending.plan_id, state_label=state_label, preview=preview),
                 reply_markup=markup,
             )
             return
@@ -774,7 +914,7 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
         prompt = parts[1].strip()
         lock = get_topic_lock(chat_id, norm_thread)
         if lock.locked():
-            await _reply(message, "⏳ У цій темі вже виконується задача")
+            await _reply(message, t("plan.busy", lang))
             return
 
         async with lock:
@@ -793,17 +933,19 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
         chat_id = message.chat.id
         thread_id = message.message_thread_id
         norm_thread = normalize_thread_id(thread_id)
+        lang = await _resolve_lang(chat_id, thread_id)
         lock = get_topic_lock(chat_id, norm_thread)
         if lock.locked():
-            await _reply(message, "⏳ У цій темі вже виконується задача")
+            await _reply(message, t("plan.busy", lang))
             return
 
         async with lock:
             pending = await get_pending_plan(settings, chat_id, thread_id)
             if pending is None:
-                await _reply(message, "Немає активного плану для скасування.")
+                await _reply(message, t("plan.none_to_cancel", lang))
                 return
             topic = await get_topic(settings, chat_id, thread_id, title=_extract_topic_title(message))
+            lang = _topic_lang(topic)
             await clear_pending_plan(settings, chat_id, thread_id)
             await hooks.run_on_cancel(
                 HookContext(
@@ -816,9 +958,10 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
                     phase="cancel",
                     plan_id=pending.plan_id,
                     conversation_id=pending.conversation_id,
+                    language=lang,
                 )
             )
-            await _reply(message, "❌ План скасовано.")
+            await _reply(message, t("plan.cancelled", lang))
 
     @router.callback_query(F.data.startswith("p:"))
     async def cb_plan_action(callback: CallbackQuery) -> None:
@@ -827,22 +970,24 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
             await callback.answer()
             return
 
+        chat_id = cb_msg.chat.id
+        thread_id = cb_msg.message_thread_id
+        norm_thread = normalize_thread_id(thread_id)
+        lang = await _resolve_lang(chat_id, thread_id)
+
         parts = callback.data.split(":", 2)
         if len(parts) != 3 or parts[0] != "p" or not parts[2]:
-            await callback.answer("Некоректна дія плану.", show_alert=True)
+            await callback.answer(t("plan.cb_invalid", lang), show_alert=True)
             return
 
         action, plan_id = parts[1], parts[2]
         if action not in {"exec", "rev", "cancel"}:
-            await callback.answer("Невідома дія плану.", show_alert=True)
+            await callback.answer(t("plan.cb_unknown", lang), show_alert=True)
             return
 
-        chat_id = cb_msg.chat.id
-        thread_id = cb_msg.message_thread_id
-        norm_thread = normalize_thread_id(thread_id)
         lock = get_topic_lock(chat_id, norm_thread)
         if lock.locked():
-            await callback.answer("⏳ У цій темі вже виконується задача", show_alert=True)
+            await callback.answer(t("plan.busy", lang), show_alert=True)
             return
 
         async with lock:
@@ -852,10 +997,11 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
                     await cb_msg.edit_reply_markup(reply_markup=None)
                 except Exception:
                     pass
-                await callback.answer("Цей план уже неактивний або виконаний.", show_alert=True)
+                await callback.answer(t("plan.cb_stale", lang), show_alert=True)
                 return
 
             topic = await get_topic(settings, chat_id, thread_id, title=_extract_topic_title(cb_msg))
+            lang = _topic_lang(topic)
 
             if action == "cancel":
                 await clear_pending_plan(settings, chat_id, thread_id)
@@ -870,14 +1016,15 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
                         phase="cancel",
                         plan_id=pending.plan_id,
                         conversation_id=pending.conversation_id,
+                        language=lang,
                     )
                 )
                 try:
                     await cb_msg.edit_reply_markup(reply_markup=None)
                 except Exception:
                     pass
-                await _reply(cb_msg, "❌ План скасовано.")
-                await callback.answer("План скасовано")
+                await _reply(cb_msg, t("plan.cancelled", lang))
+                await callback.answer(t("plan.cb_cancelled", lang))
                 return
 
             if action == "rev":
@@ -896,8 +1043,8 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
                     await cb_msg.edit_reply_markup(reply_markup=None)
                 except Exception:
                     pass
-                await _reply(cb_msg, "✏️ Напишіть правки до плану наступним повідомленням у цій темі.")
-                await callback.answer("Очікую правки")
+                await _reply(cb_msg, t("plan.cb_rev_prompt", lang))
+                await callback.answer(t("plan.cb_rev_answer", lang))
                 return
 
             exec_ctx = HookContext(
@@ -910,11 +1057,12 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
                 phase="execute",
                 plan_id=pending.plan_id,
                 conversation_id=pending.conversation_id or topic.conversation_id,
+                language=lang,
             )
             decision = await hooks.run_before_execute(exec_ctx)
             if not decision.allow:
-                await _reply(cb_msg, f"⛔ Виконання заблоковано: {decision.reason}")
-                await callback.answer("Виконання заблоковано", show_alert=True)
+                await _reply(cb_msg, t("plan.cb_exec_blocked", lang, reason=decision.reason))
+                await callback.answer(t("plan.cb_exec_blocked_cb", lang), show_alert=True)
                 return
 
             await clear_pending_plan(settings, chat_id, thread_id)
@@ -922,17 +1070,19 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
                 await cb_msg.edit_reply_markup(reply_markup=None)
             except Exception:
                 pass
-            await callback.answer("Запускаю виконання…")
+            await callback.answer(t("plan.cb_exec_starting", lang))
 
             status_msg = await _reply(
                 cb_msg,
-                f"⏳ Виконую затверджений план… ({topic.model}, режим: {pending.execute_mode})",
+                t("plan.status_executing", lang, model=topic.model, execute_mode=pending.execute_mode),
             )
             allowed_roots = _topic_allowed_file_roots(topic.project_path, settings)
-            exec_prompt = build_execution_prompt(pending.original_prompt, decision.extra_prompt)
+            exec_prompt = build_execution_prompt(pending.original_prompt, decision.extra_prompt, lang=lang)
             conv_to_resume = pending.conversation_id or topic.conversation_id or None
             if not conv_to_resume:
-                exec_prompt += build_file_bridge_hint(allowed_roots)
+                exec_prompt += build_file_bridge_hint(allowed_roots, lang=lang)
+                if settings.PROMPT_LANGUAGE_HINT:
+                    exec_prompt += build_language_hint(lang)
             result = await run_prompt(
                 settings=settings,
                 prompt=exec_prompt,
@@ -942,6 +1092,7 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
                 conversation_id=conv_to_resume,
                 add_dirs=settings.ALLOWED_FILE_ROOTS,
                 settings_override=settings.AGY_SETTINGS,
+                lang=lang,
             )
 
             if topic.context_policy == "ephemeral":
@@ -973,13 +1124,21 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
                 extra_notes=after_notes,
                 project_path=topic.project_path,
                 context_policy=topic.context_policy,
+                lang=lang,
             )
 
     @router.message(Command("new"))
     async def cmd_new(message: Message) -> None:
         await clear_pending_plan(settings, message.chat.id, message.message_thread_id)
-        await update_topic(settings, message.chat.id, message.message_thread_id, conversation_id="", last_tokens=0)
-        await _reply(message, "✅ Сесію розмови скинуто. Наступне повідомлення почне новий чат.")
+        topic = await update_topic(
+            settings,
+            message.chat.id,
+            message.message_thread_id,
+            conversation_id="",
+            last_tokens=0,
+        )
+        lang = _topic_lang(topic)
+        await _reply(message, t("new.reset", lang))
 
     @router.message(F.text & ~F.text.startswith("/"))
     async def handle_prompt(message: Message) -> None:
@@ -993,11 +1152,13 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
         lock = get_topic_lock(chat_id, norm_thread)
 
         if lock.locked():
-            await _reply(message, "⏳ У цій темі вже виконується задача")
+            lang = await _resolve_lang(chat_id, thread_id)
+            await _reply(message, t("prompt.busy", lang))
             return
 
         async with lock:
             topic = await get_topic(settings, chat_id, thread_id, title=_extract_topic_title(message))
+            lang = _topic_lang(topic)
             pending = await get_pending_plan(settings, chat_id, thread_id)
             if pending is not None and pending.status == PLAN_STATUS_REVISION:
                 await _run_plan_phase(
@@ -1027,18 +1188,19 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
                 await clear_pending_plan(settings, chat_id, thread_id)
 
             allowed_roots = _topic_allowed_file_roots(topic.project_path, settings)
-            ctx_decision = evaluate_context_policy(topic, settings)
+            ctx_decision = evaluate_context_policy(topic, settings, lang=lang)
             effective_conv_id = ctx_decision.conversation_id or ""
-            status_header = f"⏳ Працюю… ({topic.model})"
+            status_header = t("prompt.working", lang, model=topic.model)
             if ctx_decision.reset_reason and topic.conversation_id and topic.context_policy == "auto":
-                status_header += f"\n🧹 Автоскидання контексту: {ctx_decision.reset_reason}"
+                status_header += t("prompt.auto_reset", lang, reason=ctx_decision.reset_reason)
             status_msg = await _reply(message, status_header)
 
             effective_prompt = prompt
             if not effective_conv_id:
-                effective_prompt += build_file_bridge_hint(allowed_roots) + build_first_turn_enrichment(
-                    topic.project_path,
-                    allowed_roots,
+                effective_prompt += (
+                    build_file_bridge_hint(allowed_roots, lang=lang)
+                    + build_first_turn_enrichment(topic.project_path, allowed_roots, lang=lang)
+                    + (build_language_hint(lang) if settings.PROMPT_LANGUAGE_HINT else "")
                 )
 
             result = await run_prompt(
@@ -1050,6 +1212,7 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
                 conversation_id=effective_conv_id or None,
                 add_dirs=settings.ALLOWED_FILE_ROOTS,
                 settings_override=settings.AGY_SETTINGS,
+                lang=lang,
             )
 
             if topic.context_policy == "ephemeral":
@@ -1086,6 +1249,7 @@ def create_router(settings: Settings, hook_registry: PlanHookRegistry | None = N
                 fallback_conv_id=effective_conv_id,
                 project_path=topic.project_path,
                 context_policy=topic.context_policy,
+                lang=lang,
             )
 
     return router

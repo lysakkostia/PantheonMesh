@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pantheonmesh.config import Settings, parse_duration_seconds
+from pantheonmesh.i18n import t
 
 _MODELS_CACHE_TTL = 600.0
 _models_cache: tuple[str, float, list[tuple[str, str]]] | None = None
@@ -71,9 +72,15 @@ async def _terminate_process(proc: asyncio.subprocess.Process) -> None:
     await proc.wait()
 
 
-async def list_models(settings: Settings, force_refresh: bool = False) -> list[tuple[str, str]]:
+async def list_models(
+    settings: Settings,
+    force_refresh: bool = False,
+    *,
+    lang: str | None = None,
+) -> list[tuple[str, str]]:
     """Return [(model_id, display_name), ...] from `agy models`, cached for 10 minutes."""
     global _models_cache
+    active_lang = lang or settings.BOT_LANGUAGE
     agy_str = str(settings.AGY_PATH)
     now = time.monotonic()
     if (
@@ -95,13 +102,15 @@ async def list_models(settings: Settings, force_refresh: bool = False) -> list[t
         stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=30.0)
     except asyncio.TimeoutError as exc:
         await _terminate_process(proc)
-        raise RuntimeError("Таймаут отримання списку моделей (`agy models`).") from exc
+        raise RuntimeError(t("agy.models_timeout", active_lang)) from exc
 
     stdout = stdout_b.decode("utf-8", errors="replace")
     stderr = stderr_b.decode("utf-8", errors="replace")
 
     if proc.returncode != 0:
-        raise RuntimeError(f"Помилка `agy models` (код {proc.returncode}): {_tail(stderr or stdout)}")
+        raise RuntimeError(
+            t("agy.models_error", active_lang, returncode=proc.returncode, detail=_tail(stderr or stdout))
+        )
 
     models: list[tuple[str, str]] = []
     for line in stdout.splitlines():
@@ -114,7 +123,7 @@ async def list_models(settings: Settings, force_refresh: bool = False) -> list[t
             models.append((model_id, display_name or model_id))
 
     if not models:
-        raise RuntimeError(f"Не вдалося розпізнати список моделей із `agy models`: {_tail(stdout)}")
+        raise RuntimeError(t("agy.models_parse_error", active_lang, detail=_tail(stdout)))
 
     _models_cache = (agy_str, now, models)
     return models
@@ -150,8 +159,11 @@ async def run_prompt(
     conversation_id: str | None = None,
     add_dirs: tuple[Path, ...] = (),
     settings_override: str = "",
+    *,
+    lang: str | None = None,
 ) -> AgyResult:
     """Execute a single non-interactive prompt via `agy -p`."""
+    active_lang = lang or settings.BOT_LANGUAGE
     args: list[str] = [
         str(settings.AGY_PATH),
         "-p",
@@ -203,7 +215,7 @@ async def run_prompt(
                 conversation_id=conversation_id,
                 duration=None,
                 tokens=None,
-                raw_error=f"Перевищено час очікування ({settings.AGY_TIMEOUT} + 60s).",
+                raw_error=t("agy.prompt_timeout", active_lang, timeout=settings.AGY_TIMEOUT),
             )
 
     stdout = stdout_b.decode("utf-8", errors="replace")
@@ -211,7 +223,7 @@ async def run_prompt(
     payload = _extract_last_json_line(stdout)
 
     if payload is None:
-        err_msg = _tail(stderr or stdout) or f"agy завершився з кодом {proc.returncode} без JSON-відповіді."
+        err_msg = _tail(stderr or stdout) or t("agy.no_json_response", active_lang, returncode=proc.returncode)
         return AgyResult(
             ok=False,
             text="",

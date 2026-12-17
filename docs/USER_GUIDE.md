@@ -40,6 +40,7 @@
 - `/diff [stat]` — inspect `git diff` (or compact `--stat`) without spending tokens.
 - `/list [file] [add|done|rm <text>]` — update a local Markdown checklist in the topic (defaults to `shopping.md`).
 - `/context [ephemeral|auto|sticky]` — choose the topic's session retention policy: `ephemeral` (no history), `auto` (auto-reset on idle timeout or token threshold), or `sticky` (with a `[🧹 Нова сесія]` (New session) button).
+- `/lang [uk|en|default]` — switch the bot UI language (`uk` or `en`) for the current topic or reset to the global `BOT_LANGUAGE` (`.env`, default `uk`). When `PROMPT_LANGUAGE_HINT=true`, turn 1 of a fresh session also passes a compact language hint to `agy`.
 - `/plan <task>` — two-phase planning: `agy --mode plan` first produces a step-by-step plan with `[✅ Виконати]` (Execute), `[✏️ Правки]` (Revise), `[❌ Скасувати]` (Cancel) buttons and applies changes only after approval.
 - `/cancel` — cancel the active pending plan in the current topic.
 - `/web` — show `agy remote-control` status and the **`🌐 Відкрити в Web`** (Open in Web) button to continue the session on [antigravity.google.com](https://antigravity.google.com).

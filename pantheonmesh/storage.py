@@ -13,7 +13,7 @@ from pathlib import Path
 from pantheonmesh.config import Settings
 
 ALLOWED_UPDATE_FIELDS = frozenset(
-    {"title", "project_path", "model", "mode", "conversation_id", "context_policy", "last_tokens"}
+    {"title", "project_path", "model", "mode", "conversation_id", "context_policy", "last_tokens", "language"}
 )
 
 
@@ -31,6 +31,7 @@ class TopicState:
     updated_at: str
     context_policy: str = "auto"
     last_tokens: int = 0
+    language: str = ""
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,7 @@ def _row_to_topic(row: sqlite3.Row) -> TopicState:
         updated_at=row["updated_at"],
         context_policy=(row["context_policy"] or "auto") if "context_policy" in keys else "auto",
         last_tokens=int(row["last_tokens"] or 0) if "last_tokens" in keys else 0,
+        language=(row["language"] or "") if "language" in keys else "",
     )
 
 
@@ -115,6 +117,7 @@ def _init_db_sync(settings: Settings) -> None:
                 conversation_id TEXT NOT NULL DEFAULT '',
                 context_policy TEXT NOT NULL DEFAULT 'auto',
                 last_tokens INTEGER NOT NULL DEFAULT 0,
+                language TEXT NOT NULL DEFAULT '',
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY (chat_id, thread_id)
             )
@@ -127,6 +130,8 @@ def _init_db_sync(settings: Settings) -> None:
             conn.execute("ALTER TABLE topics ADD COLUMN context_policy TEXT NOT NULL DEFAULT 'auto'")
         if "last_tokens" not in existing_cols:
             conn.execute("ALTER TABLE topics ADD COLUMN last_tokens INTEGER NOT NULL DEFAULT 0")
+        if "language" not in existing_cols:
+            conn.execute("ALTER TABLE topics ADD COLUMN language TEXT NOT NULL DEFAULT ''")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS pending_plans (
@@ -177,9 +182,9 @@ def _get_topic_sync(settings: Settings, chat_id: int, thread_id: int, title: str
             """
             INSERT INTO topics (
                 chat_id, thread_id, title, project_path, model, mode, conversation_id,
-                context_policy, last_tokens, updated_at
+                context_policy, last_tokens, language, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 chat_id,
@@ -191,6 +196,7 @@ def _get_topic_sync(settings: Settings, chat_id: int, thread_id: int, title: str
                 "",
                 settings.DEFAULT_CONTEXT_POLICY,
                 0,
+                "",
                 now,
             ),
         )
@@ -265,6 +271,25 @@ async def update_topic(
 async def list_topics(settings: Settings, chat_id: int) -> list[TopicState]:
     """List all persisted topics for a chat."""
     return await asyncio.to_thread(_list_topics_sync, settings, chat_id)
+
+
+def _get_topic_language_sync(settings: Settings, chat_id: int, thread_id: int) -> str:
+    if not settings.db_path.exists():
+        return ""
+    try:
+        with closing(_connect(settings.db_path)) as conn:
+            row = conn.execute(
+                "SELECT language FROM topics WHERE chat_id = ? AND thread_id = ?",
+                (chat_id, thread_id),
+            ).fetchone()
+            return str(row["language"] or "") if row is not None else ""
+    except sqlite3.Error:
+        return ""
+
+
+async def get_topic_language(settings: Settings, chat_id: int, thread_id: int | None) -> str:
+    """Read persisted per-topic language override without creating topic rows or directories."""
+    return await asyncio.to_thread(_get_topic_language_sync, settings, chat_id, normalize_thread_id(thread_id))
 
 
 def _get_pending_plan_sync(settings: Settings, chat_id: int, thread_id: int) -> PendingPlan | None:

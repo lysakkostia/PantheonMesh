@@ -61,6 +61,8 @@ class TestConfig(unittest.TestCase):
             self.assertEqual(settings.LOCAL_CONTEXT_BUDGET_STEPS, 35)
             self.assertTrue(settings.LOCAL_HOOKS_ENABLED)
             self.assertTrue(settings.POST_RUN_GIT_STATUS)
+            self.assertEqual(settings.BOT_LANGUAGE, "uk")
+            self.assertTrue(settings.PROMPT_LANGUAGE_HINT)
 
             custom_dir = (tmp_path / "custom_files").resolve()
             with patch.dict(
@@ -86,6 +88,8 @@ class TestConfig(unittest.TestCase):
                     "LOCAL_CONTEXT_BUDGET_STEPS": "25",
                     "LOCAL_HOOKS_ENABLED": "false",
                     "POST_RUN_GIT_STATUS": "false",
+                    "BOT_LANGUAGE": "en",
+                    "PROMPT_LANGUAGE_HINT": "false",
                 },
                 clear=True,
             ):
@@ -108,6 +112,8 @@ class TestConfig(unittest.TestCase):
             self.assertEqual(custom_settings.LOCAL_CONTEXT_BUDGET_STEPS, 25)
             self.assertFalse(custom_settings.LOCAL_HOOKS_ENABLED)
             self.assertFalse(custom_settings.POST_RUN_GIT_STATUS)
+            self.assertEqual(custom_settings.BOT_LANGUAGE, "en")
+            self.assertFalse(custom_settings.PROMPT_LANGUAGE_HINT)
 
     def test_load_settings_invalid_plan_execute_mode_raises(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -129,6 +135,13 @@ class TestConfig(unittest.TestCase):
             with patch.dict(
                 os.environ,
                 {"USERPROFILE": tmp, "CONTEXT_AUTO_IDLE_MINUTES": "-5"},
+                clear=True,
+            ):
+                with self.assertRaises(ValueError):
+                    load_settings(env_path=env_file)
+            with patch.dict(
+                os.environ,
+                {"USERPROFILE": tmp, "BOT_LANGUAGE": "fr"},
                 clear=True,
             ):
                 with self.assertRaises(ValueError):

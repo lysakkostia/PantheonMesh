@@ -9,6 +9,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from pantheonmesh.i18n import DEFAULT_LANGUAGE, VALID_LANGUAGES
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 VALID_PLAN_EXECUTE_MODES = frozenset({"accept-edits", "auto"})
 VALID_CONTEXT_POLICIES = frozenset({"ephemeral", "auto", "sticky"})
@@ -108,6 +110,8 @@ class Settings:
     LOCAL_CONTEXT_BUDGET_STEPS: int = 35
     LOCAL_HOOKS_ENABLED: bool = True
     POST_RUN_GIT_STATUS: bool = True
+    BOT_LANGUAGE: str = DEFAULT_LANGUAGE
+    PROMPT_LANGUAGE_HINT: bool = True
 
     @property
     def topics_dir(self) -> Path:
@@ -211,6 +215,12 @@ def load_settings(env_path: Path | None = None) -> Settings:
     )
     local_hooks_enabled = _parse_bool(os.getenv("LOCAL_HOOKS_ENABLED"), True)
     post_run_git_status = _parse_bool(os.getenv("POST_RUN_GIT_STATUS"), True)
+    bot_language = os.getenv("BOT_LANGUAGE", "").strip().lower() or DEFAULT_LANGUAGE
+    if bot_language not in VALID_LANGUAGES:
+        raise ValueError(
+            f"BOT_LANGUAGE має бути одним із {sorted(VALID_LANGUAGES)}, отримано: {bot_language!r}"
+        )
+    prompt_language_hint = _parse_bool(os.getenv("PROMPT_LANGUAGE_HINT"), True)
 
     return Settings(
         BOT_TOKEN=bot_token,
@@ -241,4 +251,6 @@ def load_settings(env_path: Path | None = None) -> Settings:
         LOCAL_CONTEXT_BUDGET_STEPS=local_context_budget_steps,
         LOCAL_HOOKS_ENABLED=local_hooks_enabled,
         POST_RUN_GIT_STATUS=post_run_git_status,
+        BOT_LANGUAGE=bot_language,
+        PROMPT_LANGUAGE_HINT=prompt_language_hint,
     )

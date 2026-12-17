@@ -12,6 +12,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from pantheonmesh.agy_runner import AgyResult
 from pantheonmesh.config import Settings
+from pantheonmesh.i18n import DEFAULT_LANGUAGE, t
 from pantheonmesh.remote_control import build_remote_url
 
 PLAN_STATUS_APPROVAL = "awaiting_approval"
@@ -35,6 +36,7 @@ class HookContext:
     phase: str
     plan_id: str = ""
     conversation_id: str = ""
+    language: str = DEFAULT_LANGUAGE
 
 
 @dataclass(frozen=True)
@@ -95,7 +97,7 @@ class PlanHookRegistry:
             if not outcome.allow:
                 return HookDecision(
                     allow=False,
-                    reason=outcome.reason.strip() or "Виконання заблоковано hook-перевіркою.",
+                    reason=outcome.reason.strip() or t("plan_flow.hook_blocked_default", ctx.language),
                     extra_prompt="\n".join(extras),
                 )
         return HookDecision(allow=True, reason="", extra_prompt="\n".join(extras))
@@ -132,15 +134,15 @@ def build_default_hook_registry(settings: Settings) -> PlanHookRegistry:
         try:
             project_dir = Path(ctx.project_path).resolve()
         except OSError as exc:
-            return HookDecision(allow=False, reason=f"Некоректний шлях робочої папки: {exc}")
+            return HookDecision(allow=False, reason=t("plan_flow.invalid_project_path", ctx.language, exc=exc))
 
         if not project_dir.exists() or not project_dir.is_dir():
-            return HookDecision(allow=False, reason=f"Робоча папка не існує: {project_dir}")
+            return HookDecision(allow=False, reason=t("plan_flow.project_missing", ctx.language, project_dir=project_dir))
 
         if not any(project_dir.is_relative_to(root) for root in resolved_roots):
             return HookDecision(
                 allow=False,
-                reason=f"Папка {project_dir} знаходиться поза межами ALLOWED_ROOTS.",
+                reason=t("plan_flow.project_outside_roots", ctx.language, project_dir=project_dir),
             )
         return HookDecision(allow=True)
 
@@ -165,32 +167,35 @@ def build_plan_approval_markup(
     plan_id: str,
     conversation_id: str | None = None,
     instance_id: str = "",
+    *,
+    lang: str = DEFAULT_LANGUAGE,
 ) -> InlineKeyboardMarkup:
     """Build inline buttons for approving, revising, or cancelling a pending plan."""
     row_actions = [
-        InlineKeyboardButton(text="✅ Виконати", callback_data=f"{CALLBACK_EXEC_PREFIX}{plan_id}"),
-        InlineKeyboardButton(text="✏️ Правки", callback_data=f"{CALLBACK_REV_PREFIX}{plan_id}"),
+        InlineKeyboardButton(text=t("btn.plan_exec", lang), callback_data=f"{CALLBACK_EXEC_PREFIX}{plan_id}"),
+        InlineKeyboardButton(text=t("btn.plan_rev", lang), callback_data=f"{CALLBACK_REV_PREFIX}{plan_id}"),
     ]
     row_secondary: list[InlineKeyboardButton] = [
-        InlineKeyboardButton(text="❌ Скасувати", callback_data=f"{CALLBACK_CANCEL_PREFIX}{plan_id}"),
+        InlineKeyboardButton(text=t("btn.plan_cancel", lang), callback_data=f"{CALLBACK_CANCEL_PREFIX}{plan_id}"),
     ]
     if conversation_id:
         row_secondary.append(
             InlineKeyboardButton(
-                text="🌐 Відкрити в Web",
+                text=t("btn.open_web", lang),
                 url=build_remote_url(conversation_id, instance_id),
             )
         )
     return InlineKeyboardMarkup(inline_keyboard=[row_actions, row_secondary])
 
 
-def build_plan_prompt(user_prompt: str, extra_instructions: str = "") -> str:
+def build_plan_prompt(
+    user_prompt: str,
+    extra_instructions: str = "",
+    *,
+    lang: str = DEFAULT_LANGUAGE,
+) -> str:
     """Format a Phase 1 planning prompt with optional hook instructions."""
-    base = (
-        f"{user_prompt.strip()}\n\n"
-        "[Фаза планування: підготуй чіткий покроковий план змін без внесення правок у файли. "
-        "Опиши файли, кроки та перевірки — після цього користувач підтвердить виконання.]"
-    )
+    base = t("plan_flow.build_plan", lang, prompt=user_prompt.strip())
     if extra_instructions.strip():
         return f"{base}\n\n{extra_instructions.strip()}"
     return base
@@ -200,25 +205,29 @@ def build_revision_prompt(
     original_prompt: str,
     revision_feedback: str,
     extra_instructions: str = "",
+    *,
+    lang: str = DEFAULT_LANGUAGE,
 ) -> str:
     """Format a Phase 1 plan revision prompt preserving the original task."""
-    base = (
-        f"Початкова задача:\n{original_prompt.strip()}\n\n"
-        f"Правки до плану від користувача:\n{revision_feedback.strip()}\n\n"
-        "[Онови покроковий план відповідно до правок без редагування файлів і чекай на підтвердження.]"
+    base = t(
+        "plan_flow.build_revision",
+        lang,
+        original_prompt=original_prompt.strip(),
+        revision_feedback=revision_feedback.strip(),
     )
     if extra_instructions.strip():
         return f"{base}\n\n{extra_instructions.strip()}"
     return base
 
 
-def build_execution_prompt(original_prompt: str, extra_instructions: str = "") -> str:
+def build_execution_prompt(
+    original_prompt: str,
+    extra_instructions: str = "",
+    *,
+    lang: str = DEFAULT_LANGUAGE,
+) -> str:
     """Format a Phase 2 execution prompt after the user approves the plan."""
-    base = (
-        "План затверджено користувачем. Виконай затверджений план крок за кроком, "
-        "проведи необхідні перевірки та коротко прозвітуй про результат.\n\n"
-        f"Задача: {original_prompt.strip()}"
-    )
+    base = t("plan_flow.build_execution", lang, original_prompt=original_prompt.strip())
     if extra_instructions.strip():
         return f"{base}\n\n{extra_instructions.strip()}"
     return base

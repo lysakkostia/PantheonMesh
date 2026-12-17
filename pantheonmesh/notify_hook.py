@@ -21,6 +21,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from pantheonmesh.config import PROJECT_ROOT, Settings, load_settings  # noqa: E402
+from pantheonmesh.i18n import DEFAULT_LANGUAGE, resolve_topic_language, t  # noqa: E402
 from pantheonmesh.remote_control import REMOTE_BASE_URL, build_remote_url  # noqa: E402
 
 HOOK_NAME = "pantheonmesh-notify"
@@ -203,6 +204,22 @@ def _lookup_topic_thread_by_project(settings: Settings, chat_id: int, candidates
     return best_match[2] if best_match is not None else None
 
 
+def _lookup_topic_language(settings: Settings, chat_id: int, thread_id: int | None) -> str:
+    if not settings.db_path.exists():
+        return ""
+    norm_thread = 0 if thread_id is None else int(thread_id)
+    try:
+        with closing(sqlite3.connect(settings.db_path, timeout=5.0)) as conn:
+            conn.row_factory = sqlite3.Row
+            row = conn.execute(
+                "SELECT language FROM topics WHERE chat_id = ? AND thread_id = ?",
+                (chat_id, norm_thread),
+            ).fetchone()
+            return str(row["language"] or "") if row is not None else ""
+    except sqlite3.Error:
+        return ""
+
+
 def resolve_target_chat_and_thread(
     settings: Settings,
     payload: dict[str, object],
@@ -224,7 +241,7 @@ def resolve_target_chat_and_thread(
         return chat_id, thread_id
 
     if settings.OWNER_USER_ID is None:
-        raise ValueError("Не налаштовано ALLOWED_CHAT_ID або OWNER_USER_ID.")
+        raise ValueError(t("notify.missing_target", settings.BOT_LANGUAGE))
     return settings.OWNER_USER_ID, None
 
 
@@ -415,6 +432,7 @@ def format_notification_text(
     title: str = "",
     machine_name: str = "",
     quota_summary: str = "",
+    lang: str = DEFAULT_LANGUAGE,
 ) -> str:
     """Format a compact plain-text Telegram notification for turn completion or input wait."""
     surface_label = _SURFACE_LABELS.get(surface, "Antigravity")
@@ -424,16 +442,16 @@ def format_notification_text(
     termination_reason = str(payload.get("terminationReason") or "").strip().upper()
 
     if event_name == "PreToolUse":
-        header = "❓ Чекає відповіді"
+        header = t("notify.header_ask", lang)
         body_hint = _extract_ask_question_snippet(payload) or str(payload.get("lastUserInput") or "")
     elif termination_reason == "ERROR":
-        header = "❌ Помилка · чекає вводу"
+        header = t("notify.header_error", lang)
         body_hint = str(payload.get("error") or payload.get("lastUserInput") or "")
     elif termination_reason and termination_reason != "NO_TOOL_CALL":
-        header = f"⏸️ Зупинено ({termination_reason})"
+        header = t("notify.header_stopped", lang, reason=termination_reason)
         body_hint = str(payload.get("lastUserInput") or "")
     else:
-        header = "✅ Готово · чекає вводу"
+        header = t("notify.header_done", lang)
         body_hint = str(payload.get("lastUserInput") or "")
 
     lines = [header, f"🖥️ {host} · {surface_label} · {project_name}"]
@@ -457,17 +475,19 @@ def send_telegram_notification(
     text: str,
     web_url: str,
     timeout: float = DEFAULT_HTTP_TIMEOUT,
+    lang: str | None = None,
 ) -> bool:
     """Send a one-way notification with a Web Remote Control button via Telegram Bot API."""
     if not settings.BOT_TOKEN:
         return False
 
+    active_lang = lang or settings.BOT_LANGUAGE
     payload: dict[str, object] = {
         "chat_id": chat_id,
         "text": text,
         "disable_web_page_preview": True,
         "reply_markup": {
-            "inline_keyboard": [[{"text": "🌐 Відкрити в Web", "url": web_url}]],
+            "inline_keyboard": [[{"text": t("btn.open_web", active_lang), "url": web_url}]],
         },
     }
     if thread_id is not None:
@@ -511,6 +531,15 @@ def handle_hook_payload(
         return stdout_obj, False
 
     conv_id = str(payload.get("conversationId") or "").strip()
+    try:
+        chat_id, thread_id = resolve_target_chat_and_thread(settings, payload)
+    except ValueError:
+        return stdout_obj, False
+
+    active_lang = resolve_topic_language(
+        _lookup_topic_language(settings, chat_id, thread_id),
+        settings.BOT_LANGUAGE,
+    )
     surface = detect_surface(
         str(payload.get("transcriptPath") or "") if payload.get("transcriptPath") else None
     )
@@ -522,12 +551,9 @@ def handle_hook_payload(
         title=title,
         machine_name=socket.gethostname(),
         quota_summary=quota_summary,
+        lang=active_lang,
     )
     web_url = build_notification_url(surface, conv_id, settings)
-    try:
-        chat_id, thread_id = resolve_target_chat_and_thread(settings, payload)
-    except ValueError:
-        return stdout_obj, False
 
     sent = send_telegram_notification(
         settings,
@@ -536,6 +562,7 @@ def handle_hook_payload(
         text=text,
         web_url=web_url,
         timeout=http_timeout,
+        lang=active_lang,
     )
     return stdout_obj, sent
 
@@ -631,13 +658,14 @@ def uninstall_hooks(target_path: Path) -> bool:
 
 def create_notify_topic(
     settings: Settings,
-    name: str = "🔔 Черга",
+    name: str | None = None,
     timeout: float = DEFAULT_HTTP_TIMEOUT,
 ) -> int:
     """Create a dedicated Telegram supergroup forum topic for lifecycle notifications."""
+    lang = settings.BOT_LANGUAGE
     if not settings.BOT_TOKEN or settings.ALLOWED_CHAT_ID is None:
-        raise ValueError("Для створення теми потрібні BOT_TOKEN та ALLOWED_CHAT_ID у .env.")
-    clean_name = name.strip() or "🔔 Черга"
+        raise ValueError(t("notify.create_topic_missing_env", lang))
+    clean_name = (name or "").strip() or t("notify.default_topic_name", lang)
     endpoint = f"{TELEGRAM_API_BASE}/bot{settings.BOT_TOKEN}/createForumTopic"
     req = urllib.request.Request(
         endpoint,
@@ -650,16 +678,20 @@ def create_notify_topic(
             raw = resp.read().decode("utf-8", errors="replace")
         parsed = json.loads(raw)
     except (OSError, urllib.error.URLError, ValueError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"Не вдалося створити тему Telegram: {type(exc).__name__}") from exc
+        raise RuntimeError(t("notify.create_topic_http_err", lang, err_type=type(exc).__name__)) from exc
 
     if not isinstance(parsed, dict) or not parsed.get("ok"):
-        desc = parsed.get("description") if isinstance(parsed, dict) else "невідома помилка"
-        raise RuntimeError(f"Telegram API відхилив створення теми: {desc}")
+        desc = (
+            parsed.get("description")
+            if isinstance(parsed, dict) and parsed.get("description")
+            else t("notify.create_topic_unknown_err", lang)
+        )
+        raise RuntimeError(t("notify.create_topic_api_err", lang, desc=desc))
 
     result = parsed.get("result")
     thread_id = result.get("message_thread_id") if isinstance(result, dict) else None
     if not isinstance(thread_id, int):
-        raise RuntimeError("Telegram API не повернув message_thread_id для створеної теми.")
+        raise RuntimeError(t("notify.create_topic_no_thread", lang))
     return thread_id
 
 
@@ -721,8 +753,9 @@ def _run_hook_from_stdin() -> int:
 
 def _run_test_notify() -> int:
     settings = load_settings()
+    lang = settings.BOT_LANGUAGE
     if not settings.BOT_TOKEN or (settings.ALLOWED_CHAT_ID is None and settings.OWNER_USER_ID is None):
-        sys.stderr.write("Помилка: заповніть BOT_TOKEN та ALLOWED_CHAT_ID або OWNER_USER_ID у .env.\n")
+        sys.stderr.write(t("notify.test_missing_env", lang))
         return 1
 
     conv_id = os.getenv("ANTIGRAVITY_CONVERSATION_ID", "").strip()
@@ -733,11 +766,12 @@ def _run_test_notify() -> int:
         "transcriptPath": str(Path.home() / ".gemini" / "antigravity" / "brain" / "test" / "transcript.jsonl"),
         "cwd": str(PROJECT_ROOT),
         "modelName": settings.DEFAULT_MODEL,
-        "lastUserInput": "Тестове сповіщення REQ-FR-20 (черга)",
+        "lastUserInput": t("notify.test_sample_input", lang),
         "terminationReason": "NO_TOOL_CALL",
         "fullyIdle": True,
     }
     chat_id, thread_id = resolve_target_chat_and_thread(settings, sample_payload)
+    active_lang = resolve_topic_language(_lookup_topic_language(settings, chat_id, thread_id), lang)
     surface = detect_surface(str(sample_payload["transcriptPath"]))
     quota_summary = fetch_quota_summary(settings)
     text = format_notification_text(
@@ -746,6 +780,7 @@ def _run_test_notify() -> int:
         title=title,
         machine_name=socket.gethostname(),
         quota_summary=quota_summary,
+        lang=active_lang,
     )
     web_url = build_notification_url(surface, conv_id, settings)
     ok = send_telegram_notification(
@@ -754,11 +789,12 @@ def _run_test_notify() -> int:
         thread_id=thread_id,
         text=text,
         web_url=web_url,
+        lang=active_lang,
     )
     if not ok:
-        sys.stderr.write("Не вдалося надіслати тестове сповіщення в Telegram.\n")
+        sys.stderr.write(t("notify.test_send_failed", active_lang))
         return 1
-    sys.stdout.write(f"Тестове сповіщення надіслано (chat_id={chat_id}, thread_id={thread_id}).\n")
+    sys.stdout.write(t("notify.test_sent_ok", active_lang, chat_id=chat_id, thread_id=thread_id))
     return 0
 
 
@@ -789,7 +825,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument(
         "--create-topic",
         nargs="?",
-        const="🔔 Черга",
+        const="",
         default=None,
         metavar="NAME",
         help="Create a Telegram supergroup forum topic for notifications and print NOTIFY_THREAD_ID.",
@@ -797,33 +833,36 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--test-notify", action="store_true", help="Send a test notification to Telegram.")
 
     args = parser.parse_args(argv)
+    cli_lang = DEFAULT_LANGUAGE
     if args.install_global:
         target = install_hooks(default_global_hooks_path())
-        sys.stdout.write(f"Хук `{HOOK_NAME}` встановлено у {target}\n")
+        sys.stdout.write(t("notify.cli_installed", cli_lang, hook_name=HOOK_NAME, target=target))
         return 0
     if args.install_workspace is not None:
         target = install_hooks(default_workspace_hooks_path(Path(args.install_workspace)))
-        sys.stdout.write(f"Хук `{HOOK_NAME}` встановлено у {target}\n")
+        sys.stdout.write(t("notify.cli_installed", cli_lang, hook_name=HOOK_NAME, target=target))
         return 0
     if args.uninstall or args.uninstall_global:
         target = default_global_hooks_path()
         removed = uninstall_hooks(target)
-        msg = f"Хук `{HOOK_NAME}` видалено з {target}\n" if removed else f"Хук `{HOOK_NAME}` не знайдено у {target}\n"
-        sys.stdout.write(msg)
+        key = "notify.cli_removed" if removed else "notify.cli_not_found"
+        sys.stdout.write(t(key, cli_lang, hook_name=HOOK_NAME, target=target))
         return 0
     if args.uninstall_workspace is not None:
         target = default_workspace_hooks_path(Path(args.uninstall_workspace))
         removed = uninstall_hooks(target)
-        msg = f"Хук `{HOOK_NAME}` видалено з {target}\n" if removed else f"Хук `{HOOK_NAME}` не знайдено у {target}\n"
-        sys.stdout.write(msg)
+        key = "notify.cli_removed" if removed else "notify.cli_not_found"
+        sys.stdout.write(t(key, cli_lang, hook_name=HOOK_NAME, target=target))
         return 0
     if args.create_topic is not None:
+        settings = load_settings()
+        topic_name = args.create_topic.strip() or t("notify.default_topic_name", settings.BOT_LANGUAGE)
         try:
-            thread_id = create_notify_topic(load_settings(), name=args.create_topic)
+            thread_id = create_notify_topic(settings, name=topic_name)
         except (ValueError, RuntimeError) as exc:
-            sys.stderr.write(f"Помилка: {exc}\n")
+            sys.stderr.write(t("notify.cli_error", settings.BOT_LANGUAGE, exc=exc))
             return 1
-        sys.stdout.write(f'Створено тему "{args.create_topic}" (NOTIFY_THREAD_ID={thread_id}).\n')
+        sys.stdout.write(t("notify.cli_topic_created", settings.BOT_LANGUAGE, name=topic_name, thread_id=thread_id))
         return 0
     if args.test_notify:
         return _run_test_notify()

@@ -42,6 +42,7 @@ C:\Python314\python.exe -m venv .venv
 - `/diff [stat]` — view `git diff` (or `--stat`) in the project
 - `/list [file] [add|done|rm <text>]` — manage a Markdown checklist quickly (defaults to `shopping.md`)
 - `/context [ephemeral|auto|sticky]` — configure the topic's context retention policy
+- `/lang [uk|en|default]` — set bot UI language (`uk` or `en`) for the current topic (or inherit `BOT_LANGUAGE`)
 - `/plan <task>` — generate a plan (`--mode plan`) with interactive approval buttons `[✅ Виконати]` (Execute), `[✏️ Правки]` (Revise), `[❌ Скасувати]` (Cancel)
 - `/cancel` — cancel the active pending plan in the current topic
 - `/web` — show `agy remote-control` status and a button to open the current session in the Web UI

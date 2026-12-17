@@ -7,34 +7,46 @@ import logging
 import sys
 
 from aiogram import Bot, Dispatcher
-from aiogram.types import BotCommand, BotCommandScopeAllGroupChats, BotCommandScopeChat
+from aiogram.types import BotCommandScopeAllGroupChats, BotCommandScopeChat
 
-from pantheonmesh.config import load_settings
+from pantheonmesh.config import Settings, load_settings
 from pantheonmesh.handlers import create_router
+from pantheonmesh.i18n import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, get_bot_commands, t
 from pantheonmesh.local_hooks import ensure_local_hooks_installed
 from pantheonmesh.notify_hook import ensure_notify_hook_installed
 from pantheonmesh.remote_control import ensure_remote_control_started
 from pantheonmesh.security import AccessControlMiddleware
 from pantheonmesh.storage import init_db
 
-BOT_COMMANDS = [
-    BotCommand(command="id", description="Показати user_id, chat_id і thread_id"),
-    BotCommand(command="status", description="Стан поточної теми"),
-    BotCommand(command="model", description="Обрати модель для теми"),
-    BotCommand(command="mode", description="Режим agy (plan|accept-edits|auto|default)"),
-    BotCommand(command="project", description="Прив'язати папку проєкту"),
-    BotCommand(command="send", description="Надіслати файл або фото з ПК"),
-    BotCommand(command="ls", description="Останні файли з кнопками відправки"),
-    BotCommand(command="git_status", description="Стан git у папці проєкту"),
-    BotCommand(command="diff", description="Переглянути git diff у проєкті"),
-    BotCommand(command="list", description="Керування Markdown-списком у темі"),
-    BotCommand(command="context", description="Політика сесії (ephemeral|auto|sticky)"),
-    BotCommand(command="plan", description="Створити план із кнопками підтвердження"),
-    BotCommand(command="cancel", description="Скасувати активний план у темі"),
-    BotCommand(command="web", description="Відкрити сесію у Web Remote Control"),
-    BotCommand(command="new", description="Почати нову сесію в темі"),
-    BotCommand(command="help", description="Довідка по командах"),
-]
+BOT_COMMANDS = get_bot_commands(DEFAULT_LANGUAGE)
+
+
+async def register_bot_commands(bot: Bot, settings: Settings, logger: logging.Logger) -> None:
+    """Register default and localized (`uk` / `en`) Telegram command menus across scopes."""
+    default_commands = get_bot_commands(settings.BOT_LANGUAGE)
+    await bot.set_my_commands(default_commands)
+    await bot.set_my_commands(default_commands, scope=BotCommandScopeAllGroupChats())
+    for lang_code in SUPPORTED_LANGUAGES:
+        localized = get_bot_commands(lang_code)
+        await bot.set_my_commands(localized, language_code=lang_code)
+        await bot.set_my_commands(
+            localized,
+            scope=BotCommandScopeAllGroupChats(),
+            language_code=lang_code,
+        )
+
+    if settings.ALLOWED_CHAT_ID is not None:
+        chat_scope = BotCommandScopeChat(chat_id=settings.ALLOWED_CHAT_ID)
+        try:
+            await bot.set_my_commands(default_commands, scope=chat_scope)
+            for lang_code in SUPPORTED_LANGUAGES:
+                await bot.set_my_commands(
+                    get_bot_commands(lang_code),
+                    scope=chat_scope,
+                    language_code=lang_code,
+                )
+        except Exception as exc:
+            logger.warning("Не вдалося зареєструвати команди для ALLOWED_CHAT_ID: %s", exc)
 
 
 async def _run() -> int:
@@ -47,7 +59,7 @@ async def _run() -> int:
     settings = load_settings()
     if not settings.BOT_TOKEN:
         print(
-            "Помилка: не задано BOT_TOKEN. Скопіюйте .env.example у .env і вкажіть токен бота з @BotFather.",
+            t("cli.missing_bot_token", settings.BOT_LANGUAGE),
             file=sys.stderr,
         )
         return 1
@@ -103,13 +115,7 @@ async def _run() -> int:
     dp.callback_query.outer_middleware(access_mw)
     dp.include_router(create_router(settings))
 
-    await bot.set_my_commands(BOT_COMMANDS)
-    await bot.set_my_commands(BOT_COMMANDS, scope=BotCommandScopeAllGroupChats())
-    if settings.ALLOWED_CHAT_ID is not None:
-        try:
-            await bot.set_my_commands(BOT_COMMANDS, scope=BotCommandScopeChat(chat_id=settings.ALLOWED_CHAT_ID))
-        except Exception as exc:
-            logger.warning("Не вдалося зареєструвати команди для ALLOWED_CHAT_ID: %s", exc)
+    await register_bot_commands(bot, settings, logger)
     logger.info("PantheonMesh запущено. Модель за замовчуванням: %s", settings.DEFAULT_MODEL)
 
     try:

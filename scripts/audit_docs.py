@@ -20,6 +20,7 @@ REQUIRED_COMMANDS = (
     "diff",
     "list",
     "context",
+    "lang",
     "plan",
     "cancel",
     "web",

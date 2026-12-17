@@ -15,6 +15,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from pantheonmesh.agy_runner import AgyResult
 from pantheonmesh.config import Settings
 from pantheonmesh.file_bridge import SKIP_SEARCH_DIRS
+from pantheonmesh.i18n import DEFAULT_LANGUAGE, resolve_topic_language, t
 from pantheonmesh.remote_control import build_remote_url
 from pantheonmesh.storage import TopicState
 
@@ -143,10 +144,15 @@ def collect_recent_files(
     return entries[: max(1, limit)]
 
 
-def format_recent_files_index(entries: list[RecentFileEntry], max_chars: int = 1200) -> str:
+def format_recent_files_index(
+    entries: list[RecentFileEntry],
+    max_chars: int = 1200,
+    *,
+    lang: str = DEFAULT_LANGUAGE,
+) -> str:
     """Render recent file entries into a compact multi-line index bounded by `max_chars`."""
     if not entries:
-        return "Немає останніх файлів."
+        return t("context_hooks.no_recent_files", lang)
     lines: list[str] = []
     total_len = 0
     for idx, entry in enumerate(entries, start=1):
@@ -190,7 +196,12 @@ def _run_git(cwd: Path, args: list[str], timeout: float = 5.0) -> tuple[int | No
         return None, "", str(exc)
 
 
-def get_git_status_summary(cwd: Path | str, timeout: float = 5.0) -> GitStatusInfo:
+def get_git_status_summary(
+    cwd: Path | str,
+    timeout: float = 5.0,
+    *,
+    lang: str = DEFAULT_LANGUAGE,
+) -> GitStatusInfo:
     """Return a compact branch and dirty-file summary via `git status -sb`."""
     try:
         target = Path(cwd).resolve()
@@ -199,7 +210,7 @@ def get_git_status_summary(cwd: Path | str, timeout: float = 5.0) -> GitStatusIn
             is_repo=False,
             branch="",
             dirty_count=0,
-            summary_line="Некоректний шлях робочої папки.",
+            summary_line=t("context_hooks.git_invalid_path", lang),
             raw_output="",
         )
 
@@ -208,7 +219,7 @@ def get_git_status_summary(cwd: Path | str, timeout: float = 5.0) -> GitStatusIn
             is_repo=False,
             branch="",
             dirty_count=0,
-            summary_line="Не є git-репозиторієм.",
+            summary_line=t("context_hooks.git_not_repo", lang),
             raw_output="",
         )
 
@@ -219,7 +230,7 @@ def get_git_status_summary(cwd: Path | str, timeout: float = 5.0) -> GitStatusIn
             is_repo=True,
             branch="?",
             dirty_count=0,
-            summary_line=f"git status помилка: {raw or 'невідомо'}",
+            summary_line=t("context_hooks.git_status_err", lang, detail=raw or t("context_hooks.git_unknown", lang)),
             raw_output=raw,
         )
 
@@ -231,7 +242,11 @@ def get_git_status_summary(cwd: Path | str, timeout: float = 5.0) -> GitStatusIn
         if branch.startswith("No commits yet on "):
             branch = branch.removeprefix("No commits yet on ").strip()
     dirty_count = max(0, len(lines) - 1) if lines and lines[0].startswith("## ") else len(lines)
-    state_label = f"{dirty_count} змін" if dirty_count > 0 else "чисто"
+    state_label = (
+        t("context_hooks.git_dirty", lang, count=dirty_count)
+        if dirty_count > 0
+        else t("context_hooks.git_clean", lang)
+    )
     summary_line = f"git: {branch} ({state_label})"
     return GitStatusInfo(
         is_repo=True,
@@ -247,19 +262,21 @@ def get_git_diff_summary(
     stat_only: bool = False,
     max_chars: int = 3200,
     timeout: float = 5.0,
+    *,
+    lang: str = DEFAULT_LANGUAGE,
 ) -> str:
     """Return unstaged (or staged fallback) git diff text bounded by `max_chars`."""
     try:
         target = Path(cwd).resolve()
     except OSError:
-        return "Некоректний шлях робочої папки."
+        return t("context_hooks.git_invalid_path", lang)
     if not is_git_repo(target):
-        return "Не є git-репозиторієм."
+        return t("context_hooks.git_not_repo", lang)
 
     base_args = ["diff", "--stat"] if stat_only else ["diff"]
     rc, stdout, stderr = _run_git(target, base_args, timeout=timeout)
     if rc != 0:
-        return f"Помилка git diff: {(stderr or stdout).strip()}"
+        return t("context_hooks.git_diff_err", lang, detail=(stderr or stdout).strip())
 
     diff_text = stdout.strip()
     if not diff_text:
@@ -269,9 +286,10 @@ def get_git_diff_summary(
             diff_text = f"(staged)\n{stdout2.strip()}"
 
     if not diff_text:
-        return "Змін (diff) не виявлено."
+        return t("context_hooks.git_diff_empty", lang)
     if len(diff_text) > max_chars:
-        return diff_text[: max_chars - 14].rstrip() + "\n… (обрізано)"
+        suffix = t("context_hooks.git_diff_truncated", lang)
+        return diff_text[: max(1, max_chars - len(suffix))].rstrip() + suffix
     return diff_text
 
 
@@ -280,6 +298,8 @@ def build_workspace_snapshot(
     extra_roots: tuple[Path, ...] = (),
     max_files: int = 8,
     max_chars: int = 1500,
+    *,
+    lang: str = DEFAULT_LANGUAGE,
 ) -> str:
     """Build a compact zero-LLM workspace snapshot (git state, key markers, recent files)."""
     try:
@@ -290,7 +310,7 @@ def build_workspace_snapshot(
         return ""
 
     parts = [f"Workspace: {workspace.name} ({workspace})"]
-    git_info = get_git_status_summary(workspace)
+    git_info = get_git_status_summary(workspace, lang=lang)
     if git_info.is_repo:
         parts.append(git_info.summary_line)
 
@@ -301,7 +321,10 @@ def build_workspace_snapshot(
     roots = (workspace, *extra_roots)
     recent = collect_recent_files(roots, limit=max_files, max_depth=3)
     if recent:
-        parts.append("Recent files:\n" + format_recent_files_index(recent, max_chars=max(300, max_chars - 300)))
+        parts.append(
+            "Recent files:\n"
+            + format_recent_files_index(recent, max_chars=max(300, max_chars - 300), lang=lang)
+        )
 
     snapshot = "\n".join(parts)
     if len(snapshot) > max_chars:
@@ -314,6 +337,7 @@ def build_first_turn_enrichment(
     allowed_roots: tuple[Path, ...],
     *,
     max_files: int = 8,
+    lang: str = DEFAULT_LANGUAGE,
 ) -> str:
     """Build lightweight workspace + recent-file context injected only on turn 1 of a session."""
     snapshot = build_workspace_snapshot(
@@ -321,10 +345,11 @@ def build_first_turn_enrichment(
         extra_roots=allowed_roots,
         max_files=max_files,
         max_chars=1200,
+        lang=lang,
     )
     if not snapshot:
         return ""
-    return f"\n\n[Контекст першого ходу PantheonMesh:\n{snapshot}]"
+    return t("context_hooks.first_turn_wrapper", lang, snapshot=snapshot)
 
 
 def _resolve_workspace_file(project_path: Path | str, filename: str) -> Path | None:
@@ -345,26 +370,27 @@ def apply_list_shortcut(
     filename: str = "shopping.md",
     action: str = "show",
     item_text: str = "",
+    lang: str = DEFAULT_LANGUAGE,
 ) -> tuple[bool, str]:
     """Read or deterministically mutate a Markdown checklist file inside `project_path`."""
     target = _resolve_workspace_file(project_path, filename)
     if target is None:
-        return False, "Доступ заборонено: файл поза межами робочої папки."
+        return False, t("list.outside_workspace", lang)
 
     clean_action = action.strip().lower() or "show"
     clean_item = item_text.strip()
     if clean_action not in {"show", "add", "done", "rm"}:
-        return False, "Невідома дія списку. Використовуйте: show, add, done, rm."
+        return False, t("list.unknown_action", lang)
 
     existing_lines = target.read_text(encoding="utf-8").splitlines() if target.exists() else []
 
     if clean_action == "show":
         if not existing_lines:
-            return True, f"📋 {target.name} порожній."
-        return True, f"📋 {target.name}:\n" + "\n".join(existing_lines)
+            return True, t("list.empty", lang, filename=target.name)
+        return True, t("list.header", lang, filename=target.name, body="\n".join(existing_lines))
 
     if not clean_item:
-        return False, f"Вкажіть текст пункту для дії `{clean_action}`."
+        return False, t("list.missing_item", lang, action=clean_action)
 
     if clean_action == "add":
         if not existing_lines:
@@ -372,7 +398,7 @@ def apply_list_shortcut(
         existing_lines.append(f"- [ ] {clean_item}")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text("\n".join(existing_lines) + "\n", encoding="utf-8")
-        return True, f"✅ Додано в {target.name}:\n" + "\n".join(existing_lines)
+        return True, t("list.added", lang, filename=target.name, body="\n".join(existing_lines))
 
     needle = clean_item.lower()
     if clean_action == "done":
@@ -386,17 +412,17 @@ def apply_list_shortcut(
                     updated = True
             new_lines.append(line)
         if not updated:
-            return False, f"Не знайдено невідмічений пункт «{clean_item}» у {target.name}."
+            return False, t("list.not_unchecked", lang, item=clean_item, filename=target.name)
         target.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
-        return True, f"✅ Позначено виконаним у {target.name}:\n" + "\n".join(new_lines)
+        return True, t("list.marked_done", lang, filename=target.name, body="\n".join(new_lines))
 
     # clean_action == "rm"
     remaining = [line for line in existing_lines if needle not in line.lower()]
     if len(remaining) == len(existing_lines):
-        return False, f"Пункт «{clean_item}» не знайдено у {target.name}."
+        return False, t("list.item_not_found", lang, item=clean_item, filename=target.name)
     target.write_text(("\n".join(remaining) + "\n") if remaining else "", encoding="utf-8")
-    body = "\n".join(remaining) if remaining else "(порожньо)"
-    return True, f"🗑️ Видалено з {target.name}:\n{body}"
+    body = "\n".join(remaining) if remaining else t("list.empty_body", lang)
+    return True, t("list.removed", lang, filename=target.name, body=body)
 
 
 def _file_uri_basename(uri: str) -> str:
@@ -445,8 +471,10 @@ def evaluate_context_policy(
     settings: Settings,
     *,
     now: datetime | None = None,
+    lang: str | None = None,
 ) -> ContextDecision:
     """Decide whether to resume `topic.conversation_id` or start fresh per `context_policy`."""
+    active_lang = lang or resolve_topic_language(topic.language, settings.BOT_LANGUAGE)
     policy = (topic.context_policy or settings.DEFAULT_CONTEXT_POLICY or "auto").strip().lower()
     if policy == "ephemeral":
         return ContextDecision(
@@ -464,7 +492,12 @@ def evaluate_context_policy(
     if settings.CONTEXT_AUTO_MAX_TOKENS > 0 and topic.last_tokens >= settings.CONTEXT_AUTO_MAX_TOKENS:
         return ContextDecision(
             conversation_id=None,
-            reset_reason=f"перевищено ліміт токенів ({topic.last_tokens} >= {settings.CONTEXT_AUTO_MAX_TOKENS})",
+            reset_reason=t(
+                "context.reset_tokens",
+                active_lang,
+                last_tokens=topic.last_tokens,
+                max_tokens=settings.CONTEXT_AUTO_MAX_TOKENS,
+            ),
         )
 
     if settings.CONTEXT_AUTO_IDLE_MINUTES > 0 and topic.updated_at:
@@ -476,7 +509,11 @@ def evaluate_context_policy(
             if current_now - updated_dt >= timedelta(minutes=settings.CONTEXT_AUTO_IDLE_MINUTES):
                 return ContextDecision(
                     conversation_id=None,
-                    reset_reason=f"таймаут неактивності (>{settings.CONTEXT_AUTO_IDLE_MINUTES} хв)",
+                    reset_reason=t(
+                        "context.reset_idle",
+                        active_lang,
+                        idle_minutes=settings.CONTEXT_AUTO_IDLE_MINUTES,
+                    ),
                 )
         except ValueError:
             pass
@@ -489,18 +526,19 @@ def build_response_markup(
     instance_id: str = "",
     *,
     include_new_session: bool = False,
+    lang: str = DEFAULT_LANGUAGE,
 ) -> InlineKeyboardMarkup | None:
     """Build inline action buttons (Web Remote Control and optional sticky-session reset)."""
     row: list[InlineKeyboardButton] = []
     if conversation_id:
         row.append(
             InlineKeyboardButton(
-                text="🌐 Відкрити в Web",
+                text=t("btn.open_web", lang),
                 url=build_remote_url(conversation_id, instance_id),
             )
         )
     if include_new_session:
-        row.append(InlineKeyboardButton(text="🧹 Нова сесія", callback_data=CALLBACK_NEW_SESSION))
+        row.append(InlineKeyboardButton(text=t("btn.new_session", lang), callback_data=CALLBACK_NEW_SESSION))
     if not row:
         return None
     return InlineKeyboardMarkup(inline_keyboard=[row])

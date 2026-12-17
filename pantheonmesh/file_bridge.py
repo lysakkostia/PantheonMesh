@@ -6,6 +6,8 @@ import os
 import re
 from pathlib import Path
 
+from pantheonmesh.i18n import DEFAULT_LANGUAGE, t
+
 IMAGE_EXTENSIONS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
 MAX_DOCUMENT_BYTES = 50 * 1024 * 1024
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
@@ -38,33 +40,38 @@ def extract_file_directives(text: str) -> tuple[str, list[tuple[str, str]]]:
     return cleaned, directives
 
 
-def validate_outbound_file(raw_path: str | Path, allowed_roots: tuple[Path, ...]) -> tuple[Path | None, str | None]:
+def validate_outbound_file(
+    raw_path: str | Path,
+    allowed_roots: tuple[Path, ...],
+    *,
+    lang: str = DEFAULT_LANGUAGE,
+) -> tuple[Path | None, str | None]:
     """Resolve a path and verify it is an existing non-empty file <= 50 MB inside allowed_roots."""
     cleaned = _strip_quotes(str(raw_path))
     if not cleaned:
-        return None, "Порожній шлях до файлу."
+        return None, t("file_bridge.empty_path", lang)
 
     try:
         candidate = Path(cleaned).expanduser().resolve()
     except OSError as exc:
-        return None, f"Некоректний шлях до файлу: {exc}"
+        return None, t("file_bridge.invalid_path", lang, exc=exc)
 
     resolved_roots = [root.resolve() for root in allowed_roots]
     if not any(candidate.is_relative_to(root) for root in resolved_roots):
-        return None, f"Доступ заборонено: шлях поза дозволеними папками ({candidate.name})."
+        return None, t("file_bridge.outside_roots", lang, name=candidate.name)
 
     if not candidate.exists() or not candidate.is_file():
-        return None, f"Файл не знайдено: {candidate}"
+        return None, t("file_bridge.not_found", lang, path=candidate)
 
     try:
         size = candidate.stat().st_size
     except OSError as exc:
-        return None, f"Не вдалося прочитати розмір файлу: {exc}"
+        return None, t("file_bridge.stat_error", lang, exc=exc)
 
     if size <= 0:
-        return None, f"Файл порожній: {candidate.name}"
+        return None, t("file_bridge.empty_file", lang, name=candidate.name)
     if size > MAX_DOCUMENT_BYTES:
-        return None, f"Файл завеликий для Telegram Bot API (> 50 МБ): {candidate.name}"
+        return None, t("file_bridge.too_large", lang, name=candidate.name)
 
     return candidate, None
 
@@ -119,15 +126,10 @@ def find_matching_files(
     return matches
 
 
-def build_file_bridge_hint(allowed_roots: tuple[Path, ...]) -> str:
+def build_file_bridge_hint(allowed_roots: tuple[Path, ...], *, lang: str = DEFAULT_LANGUAGE) -> str:
     """Build a concise prompt addendum instructing `agy` how to attach whitelisted files."""
     existing = [str(root) for root in allowed_roots if root.exists() and root.is_dir()]
     if not existing:
         return ""
     joined = "; ".join(existing)
-    return (
-        "\n\n[Системна підказка PantheonMesh: якщо користувач просить надіслати файл або зображення з ПК, "
-        f"доступні дозволені папки: {joined}. "
-        "Щоб бот надіслав файл у Telegram, додай у відповідь окремий рядок "
-        "[SEND_PHOTO: <абсолютний_шлях>] або [SEND_FILE: <абсолютний_шлях>].]"
-    )
+    return t("file_bridge.prompt_hint", lang, joined=joined)

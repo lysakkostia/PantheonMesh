@@ -15,7 +15,8 @@ PantheonMesh is structured as a thin, resilient Python orchestration layer betwe
 | Module | Responsibility |
 |---|---|
 | [`pantheonmesh/__main__.py`](../pantheonmesh/__main__.py) | Entry point: logging setup, `BOT_TOKEN` validation, DB initialization, Remote Control auto-start, lifecycle/context hook sync (`ensure_notify_hook_installed`, `ensure_local_hooks_installed`), middleware/router wiring, `set_my_commands`, and polling loop. |
-| [`pantheonmesh/config.py`](../pantheonmesh/config.py) | Loads `.env` into immutable `Settings`, resolves `AGY_PATH`, `DATA_DIR`, `ALLOWED_ROOTS`, `ALLOWED_FILE_ROOTS`, and parses Go-style durations (`parse_duration_seconds`). |
+| [`pantheonmesh/config.py`](../pantheonmesh/config.py) | Loads `.env` into immutable `Settings`, resolves `AGY_PATH`, `DATA_DIR`, `ALLOWED_ROOTS`, `ALLOWED_FILE_ROOTS`, `BOT_LANGUAGE`, `PROMPT_LANGUAGE_HINT`, and parses Go-style durations (`parse_duration_seconds`). |
+| [`pantheonmesh/i18n.py`](../pantheonmesh/i18n.py) | Internal `LocaleCatalog` (`uk` / `en`) providing `t()`, localized Telegram `BotCommand` lists (`get_bot_commands`), `/lang` inline keyboard (`build_language_markup`), and turn-1 language hints. |
 | [`pantheonmesh/security.py`](../pantheonmesh/security.py) | `AccessControlMiddleware`: enforces `SetupMode` (`/id`-only when `OWNER_USER_ID` is empty) or strict `OWNER_USER_ID` + `ALLOWED_CHAT_ID` whitelist. |
 | [`pantheonmesh/storage.py`](../pantheonmesh/storage.py) | Async-wrapped SQLite persistence (`data/pantheon.db`, auto-migrated from `hermes.db`) storing per-topic `TopicState` and `PendingPlan` keyed by `(chat_id, thread_id)`. |
 | [`pantheonmesh/agy_runner.py`](../pantheonmesh/agy_runner.py) | Subprocess wrapper for `agy models` (600s cache) and `agy -p --output-format json --conversation`, enforcing per-topic locks, `MAX_PARALLEL` semaphore, `--add-dir`, `--settings`, and kill-on-timeout. |
@@ -25,7 +26,7 @@ PantheonMesh is structured as a thin, resilient Python orchestration layer betwe
 | [`pantheonmesh/context_hooks.py`](../pantheonmesh/context_hooks.py) | Shared zero-LLM helpers: recent-file indexing, `git status`/`diff` summaries, Markdown checklist shortcuts, `file:///` sanitization, token-cache footers, and `ephemeral`/`auto`/`sticky` context policies. |
 | [`pantheonmesh/local_hooks.py`](../pantheonmesh/local_hooks.py) | Reusable Antigravity `SessionStart`/`PreInvocation` lifecycle hooks (`hooks.json`) and standalone multi-repo CLI (`snapshot`, `recent`, `git-status`, `diff`, `list`, `sanitize`). |
 | [`pantheonmesh/notify_hook.py`](../pantheonmesh/notify_hook.py) | Standalone fail-open Antigravity `hooks.json` (`Stop`, `PreToolUse:ask_question`) notifier pushing turn-completion alerts with Remote Control links to Telegram across App, IDE, and CLI. |
-| [`pantheonmesh/handlers.py`](../pantheonmesh/handlers.py) | `aiogram` router handling `/id`, `/start`, `/help`, `/status`, `/model`, `/mode`, `/project`, `/send`, `/ls`, `/git_status`, `/diff`, `/list`, `/context`, `/plan`, `/cancel`, `/web`, `/new`, plan/context callbacks, and prompt execution with `answer.md` export. |
+| [`pantheonmesh/handlers.py`](../pantheonmesh/handlers.py) | `aiogram` router handling `/id`, `/start`, `/help`, `/status`, `/model`, `/mode`, `/project`, `/send`, `/ls`, `/git_status`, `/diff`, `/list`, `/context`, `/lang`, `/plan`, `/cancel`, `/web`, `/new`, plan/context/lang callbacks, and prompt execution with `answer.md` export. |
 
 ---
 
@@ -43,6 +44,7 @@ CREATE TABLE IF NOT EXISTS topics (
     conversation_id TEXT NOT NULL DEFAULT '',
     context_policy TEXT NOT NULL DEFAULT 'auto',
     last_tokens INTEGER NOT NULL DEFAULT 0,
+    language TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL,
     PRIMARY KEY (chat_id, thread_id)
 );
@@ -92,3 +94,4 @@ CREATE TABLE IF NOT EXISTS pending_plans (
 * **Pantheon Multi-Avatar Personas (`REQ-FR-18`)**: Optional per-god Telegram bot tokens allow Zeus, Athena, Demeter, and Hermes personas to appear with distinct avatars and names in the same supergroup while sharing one backend process and database.
 * **Cross-Surface Turn-Completion Alerts (`REQ-FR-20`, active)**: Native Antigravity lifecycle hooks (`~/.gemini/config/hooks.json` or `.agents/hooks.json`) fire a lightweight fail-open notifier (`pantheonmesh.notify_hook`) on `Stop` and `ask_question` across Antigravity App, IDE, and CLI, posting a one-way Telegram alert with a surface-aware Remote Control deep-link while suppressing duplicates from Telegram-originated `agy -p` turns.
 * **Token Optimization & Reusable Context Hooks (`REQ-FR-16`, active)**: Shared deterministic toolkit (`context_hooks.py` + `local_hooks.py`) reduces token overhead via zero-token `/ls`, `/git_status`, `/diff`, `/list` handlers, 1st-turn workspace enrichment, `ephemeral`/`auto`/`sticky` session lifecycle, `file:///` link sanitization, and reusable `SessionStart`/`PreInvocation` hooks across PantheonMesh and external repositories.
+* **Selectable Bot Interface Language (`REQ-FR-22`, active)**: `pantheonmesh/i18n.py` centralizes `uk`/`en` UI strings, button labels, `notify_hook` alerts, localized `set_my_commands` (`language_code`), global `BOT_LANGUAGE`, per-topic `/lang` overrides persisted in `topics.language`, and optional turn-1 language hints (`PROMPT_LANGUAGE_HINT`).

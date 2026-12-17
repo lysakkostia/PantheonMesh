@@ -2,7 +2,7 @@
 ## PantheonMesh — Telegram-First Multi-Topic Orchestrator over Antigravity CLI
 
 **Document Identifier:** `SRS-PANTHEONMESH-2026-V1`  
-**Document Version:** `1.4.0`  
+**Document Version:** `1.5.0`  
 **Document Status:** Approved MVP Baseline + Tracked Roadmap (`SPEC-GATE-01`)  
 **Standard Compliance:** IEEE Std 830-1998 / ISO/IEC/IEEE 29148:2018  
 **Repository Path:** `PantheonMesh/spec/srs.md`  
@@ -30,6 +30,7 @@ This Software Requirements Specification (SRS) defines the normative requirement
 10. Cross-surface Antigravity turn-completion and input-wait Telegram notifications via native `hooks.json` with 1-tap Remote Control handoff (`REQ-FR-20`).
 11. Token optimization, automatic per-topic context lifecycle (`ephemeral` / `auto` / `sticky`), zero-token local/Telegram fast-path commands (`/ls`, `/git_status`, `/diff`, `/list`), and reusable Antigravity `SessionStart`/`PreInvocation` hooks + multi-project CLI (`REQ-FR-16`).
 12. Bilingual user-facing documentation: English primary (`README.md`, `docs/*.md`) with synchronized Ukrainian mirrors (`README.uk.md`, `docs/*.uk.md`), language switcher headers, and automated pair/link auditing (`REQ-FR-21`).
+13. Selectable bot interface language (`uk` / `en`) globally (`BOT_LANGUAGE`) and per-topic (`/lang`) via an internal `LocaleCatalog`, localized `set_my_commands`, localized `notify_hook` alerts, and optional turn-1 language hint (`REQ-FR-22`).
 
 #### Planned Roadmap (Controlled Future Increments):
 1. Voice message and video note (`video_note`) transcription via `ffmpeg` + `faster-whisper` (`REQ-FR-11`).
@@ -39,7 +40,6 @@ This Software Requirements Specification (SRS) defines the normative requirement
 5. Programmatic forum topic provisioning (`create_forum_topic`) & per-topic rule profiles (e.g. `Ration.md`, `context_policy`, silent notes mode) (`REQ-FR-17`).
 6. Pantheon specialized god personas (`AgentProfile`) and optional multi-avatar Telegram `PersonaBot` delivery (`REQ-FR-18`).
 7. Safe Markdown-to-Telegram HTML formatting (`###`, `**bold**`, code blocks) with automatic plain-text fallback (`REQ-FR-19`).
-8. Selectable bot interface language (`uk` / `en`) via i18n catalog and `/lang` (`REQ-FR-22`).
 
 ### 1.3 Definitions, Acronyms, and Ubiquitous Language
 All domain concepts (`TopicState`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `PendingPlan`, `PlanHookRegistry`, `ContextPolicy`, `ContextHookToolkit`, `WorkspaceSnapshot`, `AgentProfile`, `PersonaBot`, `WorkerNode`, `LifecycleNotifyHook`, `PantheonVault`, `DeviceProfile`, `MediaIndex`, `SyncCluster`, `LocaleCatalog`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
@@ -216,6 +216,14 @@ PantheonMesh runs as a local long-polling Telegram bot daemon on the host workst
   3. Each bilingual pair starts within its top lines with a relative-link language switcher (`English | Українська`, linking to `<stem>.uk.md` on English files and to `<stem>.md` on Ukrainian files).
   4. `scripts/audit_docs.py` verifies that every user-facing doc has a matching `*.uk.md` sibling (with no orphaned `*.uk.md` files and no `*.uk.md` files under `spec/`), validates the switcher links, audits relative links across all Markdown files including `README.uk.md` and `docs/*.uk.md`, and checks bot command coverage in both `README.md` and `README.uk.md`.
 
+#### REQ-FR-22: Selectable Bot Interface Language (`uk` / `en`)
+* **Description**: The system shall support configurable bot UI languages (`uk` and `en`) globally and per Telegram topic via an internal i18n catalog (`pantheonmesh/i18n.py`).
+* **Acceptance Criteria**:
+  1. Internal i18n catalog (`pantheonmesh/i18n.py`) storing `uk` and `en` dictionaries with identical key and placeholder sets, falling back to `uk`, covering all user-facing bot strings (replies, errors, inline button labels, `/help`, command descriptions, prompt hints, and `notify_hook` alerts).
+  2. Global `.env` defaults `BOT_LANGUAGE` (`uk` | `en`, default `uk`) and `PROMPT_LANGUAGE_HINT` (default `true`); `/lang [uk|en|default]` command and inline buttons (`lang:uk`, `lang:en`) persisting per-topic overrides in `topics.language` (`""` inherits `BOT_LANGUAGE`) with automatic `ALTER TABLE` SQLite schema migration.
+  3. Startup command registration (`register_bot_commands` in `pantheonmesh/__main__.py`) calling `set_my_commands` with localized command descriptions for both `uk` and `en` via Telegram `language_code` (plus fallback using `BOT_LANGUAGE`) across default, group, and `ALLOWED_CHAT_ID` scopes.
+  4. Optional compact first-turn language hint (`build_language_hint`) appended only on fresh sessions (`effective_conversation_id == ""`) when `PROMPT_LANGUAGE_HINT=true`; automated unit tests verify `uk`/`en` catalog key & placeholder parity.
+
 ---
 
 ### 3.2 Functional Requirements — Planned Roadmap
@@ -229,14 +237,6 @@ PantheonMesh runs as a local long-polling Telegram bot daemon on the host workst
   4. **Media Path Index (`MediaIndex`)**: A lightweight index file inside `PantheonVault` (e.g., `media_index.md` or `.jsonl`) maps each media item to its logical folder, Drive path, local path(s), date, tags, and short description so LLMs and zero-token `/ls` / `/send` locate files quickly without scanning disks or losing folder context.
   5. **SQLite Safety**: Live `data/pantheon.db` is never placed inside a cloud-synced folder. Backups use `sqlite3` `Connection.backup()` snapshots uploaded to `PantheonMedia/backups/`.
   6. **Safety & Configuration**: Sync is opt-in (`SYNC_ENABLED`), vault/media roots must remain within `ALLOWED_ROOTS` / `ALLOWED_FILE_ROOTS`, sync failures are fail-open (never blocking replies), and credentials are never logged.
-
-#### REQ-FR-22: Selectable Bot Interface Language (Planned)
-* **Description**: The system shall support configurable bot UI languages (`uk` and `en`) globally and per Telegram topic via an internal i18n catalog.
-* **Planned Acceptance Criteria**:
-  1. All user-facing bot strings (replies, errors, inline button labels, `/help`, command descriptions, and notify-hook alerts) move from hardcoded Ukrainian into a locale catalog (e.g., `pantheonmesh/i18n.py` with `uk` and `en` dictionaries, falling back to `uk`).
-  2. `.env` provides a global default `BOT_LANGUAGE` (default `uk`), and `/lang <uk|en>` stores a per-topic override in `topics` (with automatic `ALTER TABLE` schema migration).
-  3. `set_my_commands` registers localized command descriptions for both languages using Telegram `language_code`.
-  4. Prompts may optionally include a compact first-turn language hint matching the active topic language; automated tests verify `uk` and `en` catalogs share identical key sets.
 
 #### REQ-FR-17: Programmatic Forum Topic Provisioning & Per-Topic Rule Profiles (Planned)
 * **Description**: The system shall allow creating, renaming, and closing Telegram supergroup forum topics programmatically (via Bot API `create_forum_topic` / `edit_forum_topic` / `close_forum_topic` from `/topic` or local CLI), and binding per-topic rule profiles automatically.

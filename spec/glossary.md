@@ -10,7 +10,7 @@ To eliminate ambiguity between Telegram Bot API concepts, Antigravity CLI (`agy`
 
 | Term | Category | Definition |
 |---|---|---|
-| **`TopicState`** | Entity (`storage.py`) | Persisted SQLite record in `topics` storing `(chat_id, thread_id)`, `title`, `project_path`, `model`, `mode`, `conversation_id`, `context_policy`, `last_tokens`, and `updated_at`. |
+| **`TopicState`** | Entity (`storage.py`) | Persisted SQLite record in `topics` storing `(chat_id, thread_id)`, `title`, `project_path`, `model`, `mode`, `conversation_id`, `context_policy`, `last_tokens`, `language`, and `updated_at`. |
 | **`ThreadId`** | Identifier | Telegram `message_thread_id` identifying a forum topic in a supergroup. `None` (General topic or private chat) is normalized to `0`. |
 | **`OwnerUser`** | Security Principal | The single Telegram numeric `user_id` (`OWNER_USER_ID`) authorized to control the bot once setup mode completes. |
 | **`AllowedChat`** | Security Boundary | Optional Telegram supergroup `chat_id` (`ALLOWED_CHAT_ID`, e.g., `-100...`). When set, only this supergroup and the `OwnerUser` private chat are accepted. |
@@ -33,5 +33,5 @@ To eliminate ambiguity between Telegram Bot API concepts, Antigravity CLI (`agy`
 | **`DeviceProfile`** | Planned Policy | Per-host storage retention mode (`full` vs `index-only` / `offload`) controlling whether local media copies are retained permanently or pruned after upload to Google Drive. |
 | **`MediaIndex`** | Planned Artifact | Lightweight index inside `PantheonVault` mapping media files across logical folders, Drive paths, local paths, dates, and tags for fast zero-scan lookup. |
 | **`SyncCluster`** | Planned Architecture | Multi-device synchronization topology combining `PantheonVault` Git pull/push with a two-way Google Drive media buffer and `Connection.backup()` SQLite snapshots. |
-| **`LocaleCatalog`** | Planned Module | Internal i18n dictionary mapping (`uk` / `en`) controlled by global `BOT_LANGUAGE` and per-topic `/lang` overrides (`BotLanguage`). |
+| **`LocaleCatalog`** | Module (`i18n.py`) | Internal i18n dictionary mapping (`uk` / `en`) controlled by global `BOT_LANGUAGE` and per-topic `/lang` overrides (`topics.language`). |
 | **`SDDGate`** | Verification Policy | Automated 4-stage audit executed by `scripts/gate_verify.py` (unit tests, code convention lint, doc audit, RTM audit). |

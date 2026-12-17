@@ -14,6 +14,7 @@ from urllib.parse import quote
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from pantheonmesh.config import Settings
+from pantheonmesh.i18n import DEFAULT_LANGUAGE, t
 
 REMOTE_BASE_URL = "https://antigravity.google.com"
 _PAREN_SUFFIX_RE = re.compile(r"\s*\(.*\)\s*$")
@@ -39,15 +40,25 @@ def build_remote_url(conversation_id: str | None, instance_id: str = "") -> str:
     return REMOTE_BASE_URL
 
 
-def build_web_button_markup(conversation_id: str | None, instance_id: str = "") -> InlineKeyboardMarkup:
+def build_web_button_markup(
+    conversation_id: str | None,
+    instance_id: str = "",
+    *,
+    lang: str = DEFAULT_LANGUAGE,
+) -> InlineKeyboardMarkup:
     """Build a single-button inline keyboard opening Antigravity Web Remote Control."""
     url = build_remote_url(conversation_id, instance_id)
     return InlineKeyboardMarkup(
-        inline_keyboard=[[InlineKeyboardButton(text="🌐 Відкрити в Web", url=url)]]
+        inline_keyboard=[[InlineKeyboardButton(text=t("btn.open_web", lang), url=url)]]
     )
 
 
-async def _run_rc_command(agy_path: Path, *subargs: str, timeout: float = 15.0) -> tuple[int | None, str]:
+async def _run_rc_command(
+    agy_path: Path,
+    *subargs: str,
+    timeout: float = 15.0,
+    lang: str = DEFAULT_LANGUAGE,
+) -> tuple[int | None, str]:
     proc = await asyncio.create_subprocess_exec(
         str(agy_path),
         *subargs,
@@ -64,7 +75,7 @@ async def _run_rc_command(agy_path: Path, *subargs: str, timeout: float = 15.0) 
             except ProcessLookupError:
                 pass
             await proc.wait()
-        return None, f"Таймаут виконання `agy {' '.join(subargs)}`."
+        return None, t("rc.timeout", lang, subargs=" ".join(subargs))
 
     output = (stdout_b.decode("utf-8", errors="replace") + "\n" + stderr_b.decode("utf-8", errors="replace")).strip()
     return proc.returncode, output
@@ -112,9 +123,10 @@ async def _is_remote_control_serve_running() -> bool:
     return proc.returncode == 0
 
 
-async def get_remote_control_status(settings: Settings) -> RemoteControlStatus:
+async def get_remote_control_status(settings: Settings, *, lang: str | None = None) -> RemoteControlStatus:
     """Run `agy remote-control status` and parse daemon state and instance name."""
-    rc_code, output = await _run_rc_command(settings.AGY_PATH, "remote-control", "status", timeout=15.0)
+    active_lang = lang or settings.BOT_LANGUAGE
+    rc_code, output = await _run_rc_command(settings.AGY_PATH, "remote-control", "status", timeout=15.0, lang=active_lang)
     if rc_code is None:
         return RemoteControlStatus(registered=False, running=False, instance_name="", raw_output=output)
 
