@@ -43,7 +43,7 @@ def _is_within_allowed_roots(target: Path, roots: tuple[Path, ...]) -> bool:
 
 
 async def _reply(message: Message, text: str, **kwargs: object) -> Message:
-    return await message.answer(text, message_thread_id=message.message_thread_id, **kwargs)
+    return await message.answer(text, **kwargs)
 
 
 def create_router(settings: Settings) -> Router:
@@ -257,6 +257,6 @@ def create_router(settings: Settings) -> Router:
             await status_msg.edit_text(summary[:4000])
 
             doc = BufferedInputFile(body.encode("utf-8"), filename="answer.md")
-            await message.answer_document(doc, message_thread_id=thread_id)
+            await message.answer_document(doc)
 
     return router

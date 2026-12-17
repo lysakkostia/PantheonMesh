@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from aiogram.types import BufferedInputFile
+from aiogram.types import BufferedInputFile, Chat, Message
 
 from hermesmesh.agy_runner import AgyResult
 from hermesmesh.config import Settings
@@ -70,6 +70,17 @@ class TestHandlers(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(_is_within_allowed_roots((root / ".." / "outside").resolve(), roots))
             self.assertEqual(VALID_MODES, frozenset({"plan", "accept-edits", "auto", "default"}))
 
+    def test_real_message_answer_sets_thread_id(self) -> None:
+        msg = Message.model_construct(
+            message_id=1,
+            date=0,
+            chat=Chat.model_construct(id=-100500, type="supergroup"),
+            message_thread_id=12,
+            is_topic_message=True,
+        )
+        method = msg.answer("ok")
+        self.assertEqual(method.message_thread_id, 12)
+
     async def test_commands_and_long_answer_document(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
@@ -87,6 +98,7 @@ class TestHandlers(unittest.IsolatedAsyncioTestCase):
             msg_id = _fake_message("/id")
             await _get_handler(router, "cmd_id")(msg_id)
             self.assertIn("user_id: 100", msg_id.answer.call_args.args[0])
+            self.assertNotIn("message_thread_id", msg_id.answer.call_args.kwargs)
 
             # /mode valid & invalid
             msg_mode_bad = _fake_message("/mode invalid")
@@ -135,6 +147,7 @@ class TestHandlers(unittest.IsolatedAsyncioTestCase):
             status_msg.edit_text.assert_awaited_once()
             self.assertIn("answer.md", status_msg.edit_text.call_args.args[0])
             msg_prompt.answer_document.assert_awaited_once()
+            self.assertNotIn("message_thread_id", msg_prompt.answer_document.call_args.kwargs)
             doc_arg = msg_prompt.answer_document.call_args.args[0]
             self.assertIsInstance(doc_arg, BufferedInputFile)
             self.assertEqual(doc_arg.filename, "answer.md")
