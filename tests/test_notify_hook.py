@@ -219,7 +219,8 @@ class TestNotifyHook(unittest.TestCase):
         self.assertIn("KOSTIAKOMP", stop_text)
         self.assertIn("App", stop_text)
         self.assertIn("PantheonMesh", stop_text)
-        self.assertIn("gemini-4-neon-high", stop_text)
+        self.assertNotIn("gemini-4-neon-high", stop_text)
+        self.assertNotIn("🤖", stop_text)
         self.assertIn("REQ-FR-20 Hook", stop_text)
         self.assertIn("Implement REQ-FR-20", stop_text)
 

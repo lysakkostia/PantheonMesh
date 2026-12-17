@@ -279,7 +279,6 @@ def format_notification_text(
     surface_label = _SURFACE_LABELS.get(surface, "Antigravity")
     host = machine_name.strip() or socket.gethostname()
     project_name = _extract_project_name(payload)
-    model_name = str(payload.get("modelName") or "").strip() or "auto"
     event_name = str(payload.get("hookEventName") or "Stop").strip()
     termination_reason = str(payload.get("terminationReason") or "").strip().upper()
 
@@ -304,8 +303,6 @@ def format_notification_text(
     if clean_hint and " ".join(clean_hint.split()) != " ".join(clean_title.split()):
         prefix = "⚠️" if termination_reason == "ERROR" else "📝"
         lines.append(f"{prefix} {_truncate(clean_hint, MAX_PROMPT_SNIPPET)}")
-    if model_name and model_name.lower() != "auto":
-        lines.append(f"🤖 {model_name}")
     return "\n".join(lines)
 
 
