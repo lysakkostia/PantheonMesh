@@ -48,6 +48,8 @@ class TestConfig(unittest.TestCase):
             self.assertEqual(settings.REMOTE_CONTROL_NAME, "")
             self.assertEqual(settings.AGENT_BACKEND, "agy")
             self.assertTrue(settings.AUTO_START_REMOTE_CONTROL)
+            self.assertEqual(settings.PLAN_EXECUTE_MODE, "accept-edits")
+            self.assertEqual(settings.AGY_SETTINGS, "")
 
             custom_dir = (tmp_path / "custom_files").resolve()
             with patch.dict(
@@ -60,6 +62,8 @@ class TestConfig(unittest.TestCase):
                     "AUTO_START_REMOTE_CONTROL": "false",
                     "REMOTE_CONTROL_INSTANCE_ID": "inst-99",
                     "REMOTE_CONTROL_NAME": "win-cli",
+                    "PLAN_EXECUTE_MODE": "auto",
+                    "AGY_SETTINGS": '{"effort":"high"}',
                 },
                 clear=True,
             ):
@@ -69,6 +73,19 @@ class TestConfig(unittest.TestCase):
             self.assertFalse(custom_settings.AUTO_START_REMOTE_CONTROL)
             self.assertEqual(custom_settings.REMOTE_CONTROL_INSTANCE_ID, "inst-99")
             self.assertEqual(custom_settings.REMOTE_CONTROL_NAME, "win-cli")
+            self.assertEqual(custom_settings.PLAN_EXECUTE_MODE, "auto")
+            self.assertEqual(custom_settings.AGY_SETTINGS, '{"effort":"high"}')
+
+    def test_load_settings_invalid_plan_execute_mode_raises(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env_file = Path(tmp) / "missing.env"
+            with patch.dict(
+                os.environ,
+                {"USERPROFILE": tmp, "PLAN_EXECUTE_MODE": "plan"},
+                clear=True,
+            ):
+                with self.assertRaises(ValueError):
+                    load_settings(env_path=env_file)
 
     def test_load_settings_invalid_int_raises(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

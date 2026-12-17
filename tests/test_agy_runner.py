@@ -119,6 +119,7 @@ class TestAgyRunner(unittest.IsolatedAsyncioTestCase):
                     mode="plan",
                     conversation_id="prev-1",
                     add_dirs=(cwd_dir, extra_dir, missing_dir),
+                    settings_override='{"effort":"high"}',
                 )
 
         self.assertTrue(res.ok)
@@ -134,6 +135,8 @@ class TestAgyRunner(unittest.IsolatedAsyncioTestCase):
         self.assertIn(str(extra_dir.resolve()), called_args)
         self.assertNotIn(str(missing_dir), called_args)
         self.assertEqual(called_args.count("--add-dir"), 1)
+        self.assertIn("--settings", called_args)
+        self.assertIn('{"effort":"high"}', called_args)
 
     async def test_run_prompt_error_and_timeout_kill(self) -> None:
         settings = _make_settings()
