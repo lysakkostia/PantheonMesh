@@ -219,11 +219,18 @@ def handle_local_hook_payload(
         snapshot = build_workspace_snapshot(workspace, max_files=8, max_chars=1400)
         if not snapshot:
             return {}
+        system_msg = f"[PantheonMesh SessionStart Context]\n{snapshot}"
+        if (workspace / ".agents" / "handover.md").exists():
+            system_msg += (
+                "\nHandover rule: read .agents/handover.md at session start and automatically update it "
+                "at the end of every prompt that changes files, config, git state, or uncovers pitfalls "
+                "(without waiting to be asked)."
+            )
         return {
             "injectSteps": [
                 {
                     "systemMessage": {
-                        "systemMessage": f"[PantheonMesh SessionStart Context]\n{snapshot}",
+                        "systemMessage": system_msg,
                     }
                 }
             ]

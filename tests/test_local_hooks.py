@@ -54,6 +54,14 @@ class TestLocalHooks(unittest.TestCase):
             assert isinstance(steps, list)
             msg = steps[0]["systemMessage"]["systemMessage"]
             self.assertIn("README.md", msg)
+            self.assertNotIn("Handover rule:", msg)
+
+            # Includes handover rule when .agents/handover.md exists
+            (ws / ".agents").mkdir()
+            (ws / ".agents" / "handover.md").write_text("# Handover", encoding="utf-8")
+            out_handover = local_hooks.handle_local_hook_payload(payload, settings=settings, env={})
+            msg_handover = out_handover["injectSteps"][0]["systemMessage"]["systemMessage"]  # type: ignore[index]
+            self.assertIn("Handover rule:", msg_handover)
 
             # Disabled via settings
             self.assertEqual(
