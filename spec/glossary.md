@@ -20,6 +20,8 @@ To eliminate ambiguity between Telegram Bot API concepts, Antigravity CLI (`agy`
 | **`ConversationId`** | Session Token | UUID returned by `agy -p --output-format json` and passed back via `--conversation` to preserve multi-turn agent context. |
 | **`ExecutionMode`** | CLI Flag | Optional `agy --mode` preset (`plan`, `accept-edits`, `auto`, or empty string for CLI default). |
 | **`RemoteControlInstance`** | Active Integration | An Antigravity CLI Remote Control session (`agy remote-control start --session`) visible on `antigravity.google.com`, sharing the local CLI conversation history with PantheonMesh. |
+| **`PendingPlan`** | Entity (`storage.py`) | Persisted SQLite record in `pending_plans` keyed by `(chat_id, thread_id)` holding `plan_id`, `status` (`awaiting_approval` or `awaiting_revision`), `original_prompt`, `plan_text`, `conversation_id`, and `execute_mode`. |
+| **`PlanHookRegistry`** | Hook System (`plan_flow.py`) | Typed async hook registry (`before_plan`, `before_execute`, `after_execute`, `on_cancel`) enforcing workspace guardrails and extensible lifecycle checks around two-phase plan execution. |
 | **`AgentProfile`** | Planned Entity | A named specialized persona ("god" agent such as `zeus`, `athena`, `demeter`, `hermes`) bundling `model`, `mode`, `context_policy`, `system_prompt`, and `context_files`. |
 | **`PersonaBot`** | Planned Integration | An optional secondary Telegram `Bot` token bound to an `AgentProfile` inside the single PantheonMesh process so that god persona posts with its own avatar and display name. |
 | **`WorkerNode`** | Planned Integration | A distinct host machine (`win`, `mac`) running a local agent/worker with OS-specific directory mappings and task locking. |

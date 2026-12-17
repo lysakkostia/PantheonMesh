@@ -26,20 +26,20 @@ This Software Requirements Specification (SRS) defines the normative requirement
 6. Telegram-safe plain-text formatting and automatic `.md` document attachment (`answer.md`) for responses exceeding 3500 characters.
 7. Outbound whitelisted file and photo delivery bridge (`/send` + `[SEND_PHOTO]`/`[SEND_FILE]` directives + `--add-dir`).
 8. Hybrid Telegram + Antigravity Remote Control web handoff (`/web` + `🌐 Відкрити в Web` button sharing `ConversationId`).
+9. Two-phase interactive plan approval with inline buttons (`/plan`, `/cancel`, `[✅ Виконати]`, `[✏️ Правки]`, `[❌ Скасувати]`) and typed execution hooks (`REQ-FR-10`).
 
 #### Planned Roadmap (Controlled Future Increments):
-1. Two-phase interactive plan approval with inline buttons and SDK tool hooks (`REQ-FR-10`).
-2. Voice message and video note (`video_note`) transcription via `ffmpeg` + `faster-whisper` (`REQ-FR-11`).
-3. Multi-host worker routing (`@mac` / `@win`) with task leases (`REQ-FR-13`).
-4. Dual-repo Git + Google Drive synchronization (`REQ-FR-14`).
-5. Life assistant media workflows: Turkish receipt parsing, product photo catalog, and personal `.md` trackers (`REQ-FR-15`).
-6. Token optimization, per-topic context policies (`ephemeral` / `auto` / `sticky`), and deterministic PC-side hooks (`REQ-FR-16`).
-7. Programmatic forum topic provisioning (`create_forum_topic`) & per-topic rule profiles (e.g. `Ration.md`, `context_policy`, silent notes mode) (`REQ-FR-17`).
-8. Pantheon specialized god personas (`AgentProfile`) and optional multi-avatar Telegram `PersonaBot` delivery (`REQ-FR-18`).
-9. Safe Markdown-to-Telegram HTML formatting (`###`, `**bold**`, code blocks) with automatic plain-text fallback (`REQ-FR-19`).
+1. Voice message and video note (`video_note`) transcription via `ffmpeg` + `faster-whisper` (`REQ-FR-11`).
+2. Multi-host worker routing (`@mac` / `@win`) with task leases (`REQ-FR-13`).
+3. Dual-repo Git + Google Drive synchronization (`REQ-FR-14`).
+4. Life assistant media workflows: Turkish receipt parsing, product photo catalog, and personal `.md` trackers (`REQ-FR-15`).
+5. Token optimization, per-topic context policies (`ephemeral` / `auto` / `sticky`), and deterministic PC-side hooks (`REQ-FR-16`).
+6. Programmatic forum topic provisioning (`create_forum_topic`) & per-topic rule profiles (e.g. `Ration.md`, `context_policy`, silent notes mode) (`REQ-FR-17`).
+7. Pantheon specialized god personas (`AgentProfile`) and optional multi-avatar Telegram `PersonaBot` delivery (`REQ-FR-18`).
+8. Safe Markdown-to-Telegram HTML formatting (`###`, `**bold**`, code blocks) with automatic plain-text fallback (`REQ-FR-19`).
 
 ### 1.3 Definitions, Acronyms, and Ubiquitous Language
-All domain concepts (`TopicState`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `AgentProfile`, `PersonaBot`, `WorkerNode`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
+All domain concepts (`TopicState`, `ThreadId`, `OwnerUser`, `AllowedChat`, `AllowedRoots`, `SetupMode`, `AgyResult`, `ConversationId`, `ExecutionMode`, `RemoteControlInstance`, `PendingPlan`, `PlanHookRegistry`, `AgentProfile`, `PersonaBot`, `WorkerNode`, `SDDGate`) are normatively defined in [`spec/glossary.md`](glossary.md).
 
 ### 1.4 Specification-Driven Development (SDD) Protocol
 Development follows the four-phase SDD loop documented in [`docs/CODING_CONVENTION.md`](../docs/CODING_CONVENTION.md) and enforced by [`scripts/gate_verify.py`](../scripts/gate_verify.py):
@@ -161,6 +161,19 @@ PantheonMesh runs as a local long-polling Telegram bot daemon on the host workst
   3. `/web` shall report the topic's `conversation_id`, live `agy remote-control status` (daemon registration/running state & instance name), single-writer sequential turn guidance, and an inline URL button `🌐 Відкрити в Web`.
   4. Successful `handle_prompt` replies (and `/status` when `conversation_id` is non-empty) shall attach the `🌐 Відкрити в Web` inline URL button for 1-tap handoff to Antigravity Remote Control.
   5. At bot startup, when `AGENT_BACKEND == "agy"` and `AUTO_START_REMOTE_CONTROL` is true, PantheonMesh shall check `agy remote-control status` and, if not running, invoke `agy remote-control start --name <REMOTE_CONTROL_NAME> --session` (idempotently, without blocking startup on errors, and skipped for non-Antigravity backends).
+
+#### REQ-FR-10: Two-Phase Interactive Plan Approval & Execution Hooks
+* **Description**: The system shall support a two-phase planning and execution workflow (`plan` -> interactive approval -> `execute`) with persisted `PendingPlan` state, inline action buttons, and typed execution hooks (`PlanHookRegistry`).
+* **Acceptance Criteria**:
+  1. **Phase 1 Plan Generation**: Triggered automatically on non-command text messages when `topic.mode == "plan"`, or one-shot via `/plan <prompt>` (without overwriting `topic.mode`). Runs `agy -p --mode plan`, persists a `PendingPlan` in SQLite (`pending_plans` table keyed by `(chat_id, thread_id)`) with a unique `plan_id`, `status="awaiting_approval"`, `original_prompt`, `plan_text`, `conversation_id`, and `execute_mode`, and attaches inline buttons `[✅ Виконати]` (`p:exec:<plan_id>`), `[✏️ Правки]` (`p:rev:<plan_id>`), `[❌ Скасувати]` (`p:cancel:<plan_id>`), plus optional `[🌐 Відкрити в Web]` URL button when `conversation_id` is present.
+  2. **Interactive Approval, Revision & Cancellation**:
+     - `[✅ Виконати]` acquires the per-topic lock, re-validates `plan_id` inside the lock (preventing double execution and rejecting stale clicks), removes approval buttons, clears `PendingPlan`, runs `before_execute` hooks, and executes Phase 2 via `agy -p --mode <execute_mode> --conversation <conv_id>`.
+     - `[✏️ Правки]` transitions `PendingPlan.status` to `"awaiting_revision"`; the next non-command text message in that topic re-runs Phase 1 (`--mode plan`) with revision feedback and issues a new `plan_id` + approval buttons.
+     - `[❌ Скасувати]` or `/cancel` clears `PendingPlan`, invokes `on_cancel` hooks, and confirms cancellation. `/new` and `/project` also clear any pending plan for that topic.
+  3. **Execution Hooks & Session CLI Settings**:
+     - Typed async `PlanHookRegistry` (`before_plan`, `before_execute`, `after_execute`, `on_cancel`) with a default workspace safety `before_execute` hook verifying `project_path` exists and stays within `ALLOWED_ROOTS`. Returning `HookDecision(allow=False, reason=...)` aborts execution cleanly with the reason shown to the user.
+     - Optional `PLAN_EXECUTE_MODE` (`accept-edits` | `auto`, default `accept-edits`) and `AGY_SETTINGS` (passed via `agy --settings` when set) in `Settings`.
+  4. **Status & Long-Plan Export**: `/status` and bare `/plan` show pending plan state; plans whose formatted text exceeds 3500 characters export `answer.md` (preserving `REQ-FR-07`) with approval buttons on the summary message.
 
 #### REQ-FR-12: Outbound Whitelisted File & Photo Delivery Bridge
 * **Description**: The system shall allow locating and sending photos and documents from whitelisted user/workspace directories to Telegram via direct `/send` commands or structured directives in `agy` responses.
