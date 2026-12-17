@@ -84,6 +84,10 @@ class Settings:
     AUTO_START_REMOTE_CONTROL: bool = True
     REMOTE_CONTROL_INSTANCE_ID: str = ""
     REMOTE_CONTROL_NAME: str = ""
+    REMOTE_CONTROL_APP_INSTANCE_ID: str = ""
+    NOTIFY_ENABLED: bool = True
+    NOTIFY_THREAD_ID: int | None = None
+    NOTIFY_ROUTE_BY_PROJECT: bool = False
     PLAN_EXECUTE_MODE: str = "accept-edits"
     AGY_SETTINGS: str = ""
 
@@ -156,6 +160,10 @@ def load_settings(env_path: Path | None = None) -> Settings:
     auto_start_rc = _parse_bool(os.getenv("AUTO_START_REMOTE_CONTROL"), True)
     remote_instance_id = os.getenv("REMOTE_CONTROL_INSTANCE_ID", "").strip()
     remote_name = os.getenv("REMOTE_CONTROL_NAME", "").strip()
+    remote_app_instance_id = os.getenv("REMOTE_CONTROL_APP_INSTANCE_ID", "").strip()
+    notify_enabled = _parse_bool(os.getenv("NOTIFY_ENABLED"), True)
+    notify_thread_id = _parse_optional_int(os.getenv("NOTIFY_THREAD_ID"), "NOTIFY_THREAD_ID")
+    notify_route_by_project = _parse_bool(os.getenv("NOTIFY_ROUTE_BY_PROJECT"), False)
     plan_execute_mode = os.getenv("PLAN_EXECUTE_MODE", "").strip().lower() or "accept-edits"
     if plan_execute_mode not in VALID_PLAN_EXECUTE_MODES:
         raise ValueError(
@@ -179,6 +187,10 @@ def load_settings(env_path: Path | None = None) -> Settings:
         AUTO_START_REMOTE_CONTROL=auto_start_rc,
         REMOTE_CONTROL_INSTANCE_ID=remote_instance_id,
         REMOTE_CONTROL_NAME=remote_name,
+        REMOTE_CONTROL_APP_INSTANCE_ID=remote_app_instance_id,
+        NOTIFY_ENABLED=notify_enabled,
+        NOTIFY_THREAD_ID=notify_thread_id,
+        NOTIFY_ROUTE_BY_PROJECT=notify_route_by_project,
         PLAN_EXECUTE_MODE=plan_execute_mode,
         AGY_SETTINGS=agy_settings,
     )

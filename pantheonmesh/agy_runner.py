@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +16,9 @@ _models_cache: tuple[str, float, list[tuple[str, str]]] | None = None
 
 _semaphore_cache: dict[int, asyncio.Semaphore] = {}
 _topic_locks: dict[tuple[int, int], asyncio.Lock] = {}
+
+ORIGIN_ENV_VAR = "PANTHEONMESH_ORIGIN"
+ORIGIN_TELEGRAM = "telegram"
 
 
 @dataclass(frozen=True)
@@ -166,11 +170,14 @@ async def run_prompt(
 
     outer_timeout = parse_duration_seconds(settings.AGY_TIMEOUT) + 60.0
     semaphore = _get_semaphore(settings.MAX_PARALLEL)
+    child_env = os.environ.copy()
+    child_env[ORIGIN_ENV_VAR] = ORIGIN_TELEGRAM
 
     async with semaphore:
         proc = await asyncio.create_subprocess_exec(
             *args,
             cwd=str(cwd),
+            env=child_env,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
