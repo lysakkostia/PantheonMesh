@@ -8,7 +8,15 @@ from pathlib import Path
 
 from aiogram import F, Router
 from aiogram.filters import Command
-from aiogram.types import BufferedInputFile, CallbackQuery, FSInputFile, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import (
+    BufferedInputFile,
+    CallbackQuery,
+    FSInputFile,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    LinkPreviewOptions,
+    Message,
+)
 
 from hermesmesh.agy_runner import get_topic_lock, list_models, run_prompt
 from hermesmesh.config import Settings
@@ -304,7 +312,12 @@ def create_router(settings: Settings) -> Router:
             lines.append(f'Для доступу з браузера запусти на ПК:\nagy remote-control start --name "{suggested_name}" --session')
         lines.append("Працюй по черзі (Telegram → Web → Telegram), щоб не писати в одну сесію одночасно.")
         markup = build_web_button_markup(topic.conversation_id, settings.REMOTE_CONTROL_INSTANCE_ID)
-        await _reply(message, "\n".join(lines), reply_markup=markup)
+        await _reply(
+            message,
+            "\n".join(lines),
+            reply_markup=markup,
+            link_preview_options=LinkPreviewOptions(is_disabled=True),
+        )
 
     @router.message(Command("new"))
     async def cmd_new(message: Message) -> None:

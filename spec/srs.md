@@ -184,6 +184,7 @@ HermesMesh runs as a local long-polling Telegram bot daemon on the host workstat
 * **Planned Acceptance Criteria**:
   1. `/topic create <name> [preset]` (and a local CLI helper) creates a forum topic in `ALLOWED_CHAT_ID` and immediately initializes its SQLite `TopicState` row using the resulting `message_thread_id`.
   2. Per-topic rule profiles persist `context_policy` (`ephemeral`/`auto`/`sticky`), `project_path`, `model`, `mode`, and attached `context_files` (e.g., `Ration.md`, `shopping.md`), injected automatically when prompts run in that topic.
+  3. **Silent / Notes-Only Topic Mode (`bot_enabled = False`)**: A topic may be provisioned as bot-free (e.g. `/topic create <name> --silent`) or toggled via `/mute` / `/unmute`, causing the bot to silently ignore all messages and perform zero actions in that thread until explicitly re-enabled.
 
 ---
 

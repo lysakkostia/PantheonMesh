@@ -93,11 +93,27 @@ class TestRemoteControl(unittest.IsolatedAsyncioTestCase):
             0,
             b"Daemon status: not registered\nInstance name: not assigned yet; the daemon generates one on its first start.\n",
         )
-        with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=not_reg_proc)):
+        with (
+            patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=not_reg_proc)),
+            patch("hermesmesh.remote_control._is_remote_control_serve_running", new=AsyncMock(return_value=False)),
+        ):
             status_unreg = await get_remote_control_status(settings)
         self.assertFalse(status_unreg.registered)
         self.assertFalse(status_unreg.running)
         self.assertEqual(status_unreg.instance_name, "")
+
+        session_proc = _FakeProcess(
+            0,
+            b"Daemon status: not registered\nInstance name: win-cli (find it at https://antigravity.google.com)\n",
+        )
+        with (
+            patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=session_proc)),
+            patch("hermesmesh.remote_control._is_remote_control_serve_running", new=AsyncMock(return_value=True)),
+        ):
+            status_session = await get_remote_control_status(settings)
+        self.assertTrue(status_session.registered)
+        self.assertTrue(status_session.running)
+        self.assertEqual(status_session.instance_name, "win-cli")
 
         hanging_proc = _FakeProcess(0, b"")
         hanging_proc.returncode = None
@@ -148,10 +164,13 @@ class TestRemoteControl(unittest.IsolatedAsyncioTestCase):
             not_reg = _FakeProcess(0, b"Daemon status: not registered\nInstance name: not assigned yet\n")
             start_ok = _FakeProcess(0, b"Started\n")
             now_running = _FakeProcess(0, b"Daemon status: running\nInstance name: win-cli\n")
-            with patch(
-                "asyncio.create_subprocess_exec",
-                new=AsyncMock(side_effect=[not_reg, start_ok, now_running]),
-            ) as mock_exec:
+            with (
+                patch(
+                    "asyncio.create_subprocess_exec",
+                    new=AsyncMock(side_effect=[not_reg, start_ok, now_running]),
+                ) as mock_exec,
+                patch("hermesmesh.remote_control._is_remote_control_serve_running", new=AsyncMock(return_value=False)),
+            ):
                 res_started = await ensure_remote_control_started(agy_settings)
             self.assertIsNotNone(res_started)
             self.assertTrue(res_started.running)

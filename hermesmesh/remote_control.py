@@ -6,6 +6,7 @@ import asyncio
 import logging
 import re
 import socket
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
@@ -69,6 +70,48 @@ async def _run_rc_command(agy_path: Path, *subargs: str, timeout: float = 15.0) 
     return proc.returncode, output
 
 
+async def _is_remote_control_serve_running() -> bool:
+    """Detect a live `agy remote-control serve` background process (for `--session` mode)."""
+    if sys.platform == "win32":
+        cmd = (
+            "if (Get-CimInstance Win32_Process -Filter \"Name like 'agy%'\" "
+            "| Where-Object { $_.CommandLine -like '*remote-control serve*' }) { 'RUNNING' }"
+        )
+        proc = await asyncio.create_subprocess_exec(
+            "powershell.exe",
+            "-NoProfile",
+            "-Command",
+            cmd,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+    else:
+        proc = await asyncio.create_subprocess_exec(
+            "pgrep",
+            "-f",
+            "remote-control serve",
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+
+    try:
+        stdout_b, _ = await asyncio.wait_for(proc.communicate(), timeout=5.0)
+    except asyncio.TimeoutError:
+        if proc.returncode is None:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+            await proc.wait()
+        return False
+
+    if sys.platform == "win32":
+        return "RUNNING" in stdout_b.decode("utf-8", errors="replace")
+    return proc.returncode == 0
+
+
 async def get_remote_control_status(settings: Settings) -> RemoteControlStatus:
     """Run `agy remote-control status` and parse daemon state and instance name."""
     rc_code, output = await _run_rc_command(settings.AGY_PATH, "remote-control", "status", timeout=15.0)
@@ -86,6 +129,9 @@ async def get_remote_control_status(settings: Settings) -> RemoteControlStatus:
 
     registered = bool(status_val) and "not registered" not in status_val.lower()
     running = "running" in status_val.lower() or "connected" in status_val.lower()
+    if not running and await _is_remote_control_serve_running():
+        running = True
+        registered = True
     if instance_val.lower().startswith("not assigned"):
         instance_val = ""
     else:
